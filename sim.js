@@ -804,15 +804,25 @@
         r: clamp(Math.floor((o.y - arena.y) / CELL), 0, ROWS - 1),
       };
     }
-    function buildField(radius, goals) {
-      const cost = new Float32Array(COLS * ROWS).fill(Infinity),
-        open = [],
-        queue = [];
+    // Walls never move, so each map is checked only once for every body size.
+    const openCells = new Map();
+    function findOpenCells(radius) {
+      const key = currentMap().theme + radius;
+      let open = openCells.get(key);
+      if (open) return open;
+      open = [];
       for (let r = 0; r < ROWS; r++)
         for (let c = 0; c < COLS; c++) {
           const p = cellCenter(c, r);
           open.push(!hitsWall(p.x, p.y, radius));
         }
+      openCells.set(key, open);
+      return open;
+    }
+    function buildField(radius, goals) {
+      const cost = new Float32Array(COLS * ROWS).fill(Infinity),
+        open = findOpenCells(radius),
+        queue = [];
       for (const goal of goals) {
         const { c, r } = cellOf(goal);
         for (let y = Math.max(0, r - 1); y <= Math.min(ROWS - 1, r + 1); y++)

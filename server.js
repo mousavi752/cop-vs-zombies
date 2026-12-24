@@ -5,6 +5,7 @@ const http = require('http'),
   os = require('os'),
   path = require('path'),
   crypto = require('crypto'),
+  zlib = require('zlib'),
   { WebSocketServer } = require('ws'),
   createSim = require('./sim.js');
 
@@ -28,6 +29,28 @@ const FILES = {
   '/touch.js': ['touch.js', 'text/javascript'],
   '/game.js': ['game.js', 'text/javascript'],
 };
+// Files stay in memory, already compressed, until they change on disk.
+const loaded = new Map();
+function loadFile(name, done) {
+  const file = path.join(__dirname, name);
+  fs.stat(file, (statError, stat) => {
+    if (statError) return done(statError);
+    const known = loaded.get(name);
+    if (known && known.changed === stat.mtimeMs && known.size === stat.size) return done(null, known);
+    fs.readFile(file, (error, body) => {
+      if (error) return done(error);
+      const entry = {
+        changed: stat.mtimeMs,
+        size: stat.size,
+        body,
+        gzip: zlib.gzipSync(body),
+        tag: `W/"${crypto.createHash('sha1').update(body).digest('hex')}"`,
+      };
+      loaded.set(name, entry);
+      done(null, entry);
+    });
+  });
+}
 function lanAddress() {
   const found = Object.entries(os.networkInterfaces()).flatMap(([name, list]) =>
     list.filter((a) => a.family === 'IPv4' && !a.internal).map((a) => ({ name, address: a.address })),
@@ -53,13 +76,23 @@ const server = http.createServer((req, res) => {
     res.writeHead(404).end('Not found');
     return;
   }
-  fs.readFile(path.join(__dirname, file[0]), (error, body) => {
+  loadFile(file[0], (error, entry) => {
     if (error) {
       res.writeHead(500).end('Could not read the file');
       return;
     }
-    res.writeHead(200, { 'Content-Type': file[1] + '; charset=utf-8', 'Cache-Control': 'no-cache' });
-    res.end(body);
+    // The browser asks every time, but only downloads a file again after it changed.
+    const headers = { 'Cache-Control': 'no-cache', ETag: entry.tag, Vary: 'Accept-Encoding' };
+    if (req.headers['if-none-match']?.includes(entry.tag)) {
+      res.writeHead(304, headers).end();
+      return;
+    }
+    const zipped = /\bgzip\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/i.test(req.headers['accept-encoding'] ?? ''),
+      body = zipped ? entry.gzip : entry.body;
+    if (zipped) headers['Content-Encoding'] = 'gzip';
+    headers['Content-Type'] = file[1] + '; charset=utf-8';
+    headers['Content-Length'] = body.length;
+    res.writeHead(200, headers).end(body);
   });
 });
 
@@ -95,6 +128,8 @@ function send(ws, message) {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
 }
 function sendRoom(room) {
+  // Whoever just came or went also changed the snapshot, even after the run ended.
+  room.finalSent = false;
   const host = online(room)[0]?.id;
   for (const m of online(room))
     send(m.ws, {
@@ -169,19 +204,28 @@ function startRun(room) {
     behind = Math.min(0.25, behind + (now - last) / 1000);
     last = now;
     if (!online(room).length) return;
+    // After a stall several snapshots are due at once. Only the newest one is worth sending.
+    let due = false;
     while (behind >= STEP) {
       behind -= STEP;
       room.sim.update(STEP);
-      if (++steps % STEPS_PER_SNAPSHOT === 0) broadcast(room);
+      if (++steps % STEPS_PER_SNAPSHOT === 0) due = true;
     }
+    if (due) broadcast(room);
   }, 1000 / 60);
 }
 function broadcast(room) {
+  // Nothing moves after the end of a run, so one last snapshot is enough.
+  const over = room.sim.state().state === 'end';
+  if (over && room.finalSent) return;
+  let everyone = true;
   const text = JSON.stringify({ t: 's', s: room.sim.snapshot(), ev: room.events.slice(0, MAX_EVENTS) });
   room.events = [];
   for (const { ws } of online(room))
     // A device on a slow connection skips updates instead of falling further behind.
     if (ws.readyState === ws.OPEN && ws.bufferedAmount < 100_000) ws.send(text);
+    else everyone = false;
+  room.finalSent = over && everyone;
 }
 
 function handle(ws, message) {
@@ -215,6 +259,8 @@ function handle(ws, message) {
 const sockets = new WebSocketServer({
   server,
   maxPayload: 2048,
+  // The fastest level already makes snapshots much smaller. Short messages are sent as they are.
+  perMessageDeflate: { zlibDeflateOptions: { level: 1 }, clientNoContextTakeover: true, threshold: 1024 },
   // Other websites must not be able to connect through a player's browser.
   verifyClient: ({ origin, req }) => {
     if (!origin) return true;
