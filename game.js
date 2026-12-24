@@ -32,21 +32,46 @@
     kills = 0,
     last = 0,
     shake = 0;
+  // Pacing and tension
+  let waveTimer = 0,
+    surgeTimer = 0,
+    raged = false,
+    blackoutIn = Infinity,
+    blackoutTime = 0,
+    streak = 0,
+    streakTimer = 0,
+    freezeTime = 0,
+    slowTime = 0,
+    nearDeathCooldown = 0;
   let perkChoices = [],
     perkOpenedAt = 0,
     growlTimer = 3,
     heartTimer = 0;
   const loadout = document.querySelector('.loadout');
   const weapons = [
-    { name: 'PISTOL', rate: 0.37, damage: 16, speed: 560, color: '#f7d58d' },
-    { name: 'UZI', rate: 0.105, damage: 6, speed: 610, color: '#f6c477' },
-    { name: 'BAT', rate: 0.48, damage: 42, speed: 0, color: '#e8d2a0' },
+    { name: 'PISTOL', rate: 0.37, damage: 16, speed: 560, color: '#f7d58d', mag: 12, reload: 0.95 },
+    { name: 'UZI', rate: 0.105, damage: 6, speed: 610, color: '#f6c477', mag: 30, reload: 1.3 },
+    { name: 'BAT', rate: 0.48, damage: 42, speed: 0, color: '#e8d2a0', mag: 0, reload: 0 },
   ];
+  // Each floor has its own layout. walls and water are [x, y, width, height]; vents are [x, y].
+  // Gaps between walls must stay wider than 60 so the boss can fit through.
   const floors = [
     {
       name: 'THE HOLDING CELLS',
       boss: 'THE WARDEN',
       theme: 'cells',
+      walls: [
+        [216, 70, 24, 124],
+        [468, 70, 24, 110],
+        [720, 70, 24, 124],
+        [216, 424, 24, 124],
+        [468, 438, 24, 110],
+        [720, 424, 24, 124],
+        [288, 296, 96, 28],
+        [576, 296, 96, 28],
+      ],
+      water: [],
+      vents: [],
       lamps: [
         [200, 200],
         [480, 410],
@@ -68,6 +93,21 @@
       name: 'THE DRAINAGE',
       boss: 'THE BLOATER',
       theme: 'drain',
+      walls: [
+        [176, 160, 48, 48],
+        [176, 410, 48, 48],
+        [736, 160, 48, 48],
+        [736, 410, 48, 48],
+        [320, 164, 24, 96],
+        [320, 358, 24, 96],
+        [616, 164, 24, 96],
+        [616, 358, 24, 96],
+      ],
+      water: [
+        [440, 83, 80, 456],
+        [29, 284, 902, 54],
+      ],
+      vents: [],
       lamps: [
         [170, 390],
         [480, 190],
@@ -89,6 +129,21 @@
       name: 'THE BOILER ROOM',
       boss: 'THE UNDERTAKER',
       theme: 'boiler',
+      walls: [
+        [250, 170, 130, 56],
+        [580, 170, 130, 56],
+        [250, 392, 130, 56],
+        [580, 392, 130, 56],
+        [110, 270, 56, 80],
+        [794, 270, 56, 80],
+      ],
+      water: [],
+      vents: [
+        [480, 200],
+        [480, 420],
+        [315, 310],
+        [645, 310],
+      ],
       lamps: [
         [191, 95],
         [515, 95],
@@ -109,17 +164,18 @@
     },
   ];
   const enemyTypes = {
-    normal: { hp: 68, speed: 37, damage: 12, r: 14, scrap: 10, color: '#778c66' },
-    fast: { hp: 40, speed: 61, damage: 9, r: 11, scrap: 8, color: '#9aa979' },
-    spitter: { hp: 52, speed: 40, damage: 10, r: 13, scrap: 14, color: '#7d6b94' },
-    exploder: { hp: 60, speed: 54, damage: 26, r: 15, scrap: 12, color: '#b0673f' },
-    boss: { hp: 530, speed: 31, damage: 22, r: 28, scrap: 75, color: '#9c745a' },
+    normal: { hp: 44, speed: 58, damage: 11, r: 14, scrap: 5, color: '#778c66' },
+    fast: { hp: 30, speed: 86, damage: 9, r: 11, scrap: 4, color: '#9aa979' },
+    sprinter: { hp: 18, speed: 122, damage: 7, r: 10, scrap: 4, color: '#a8735f' },
+    spitter: { hp: 36, speed: 52, damage: 9, r: 13, scrap: 7, color: '#7d6b94' },
+    exploder: { hp: 38, speed: 76, damage: 24, r: 15, scrap: 6, color: '#b0673f' },
+    boss: { hp: 700, speed: 50, damage: 22, r: 28, scrap: 90, color: '#9c745a' },
   };
   const perks = [
     { id: 'pierce', name: 'PIERCING ROUNDS', text: ['Your bullets pass', 'through 1 more zombie'], max: 3 },
-    { id: 'rate', name: 'QUICK HANDS', text: ['Attack 15% faster', 'with every weapon'], max: 3 },
+    { id: 'rate', name: 'QUICK HANDS', text: ['Attack and reload', '15% faster'], max: 3 },
     { id: 'power', name: 'HEAVY HITTER', text: ['+20% damage', 'with every weapon'], max: 3 },
-    { id: 'leech', name: 'BLOOD PAY', text: ['Heal 1 health', 'for every kill'], max: 3 },
+    { id: 'leech', name: 'BLOOD PAY', text: ['Heal 1 health', 'for every 2 kills'], max: 3 },
     { id: 'health', name: 'THICK SKIN', text: ['+25 max health', 'and heal 25 now'], max: 3 },
     { id: 'scrap', name: 'SCAVENGER', text: ['+25% scrap, collected', 'from further away'], max: 3 },
     { id: 'speed', name: 'FAST BOOTS', text: ['Move 10% faster', ''], max: 3 },
@@ -133,11 +189,18 @@
   const rand = (a, b) => a + Math.random() * (b - a),
     clamp = (n, a, b) => Math.max(a, Math.min(b, n)),
     dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  const SWING_TIME = 0.16;
-  const puddles = Array.from({ length: 7 }, (_, i) => ({
+  const SWING_TIME = 0.16,
+    DRAW_TIME = 0.35;
+  const MAX_ALIVE = 42,
+    RAGE_COUNT = 5,
+    STREAK_TIME = 3,
+    STREAK_STEP = 5,
+    STREAK_TIERS = 4;
+  const VENT = { cycle: 6, warn: 1, burst: 1, radius: 44 };
+  const puddles = Array.from({ length: 9 }, (_, i) => ({
     ...floorSpot(i + 200),
-    r: 24 + scatter(i + 300) * 26,
-  }));
+    r: 18 + scatter(i + 300) * 18,
+  })).filter((p) => ![...floors[1].walls, ...floors[1].water].some((box) => touchesBox(box, p.x, p.y, p.r)));
   function reset() {
     startAudio();
     const selected = loadout.querySelector('input:checked');
@@ -145,8 +208,10 @@
     weaponLevels = [1, 1, 1];
     player = {
       x: W / 2,
-      y: H / 2,
+      y: 310,
       hp: 100,
+      ammo: weapons.map((w) => w.mag),
+      reload: 0,
       max: 100,
       scrap: 80,
       fire: 0,
@@ -173,8 +238,15 @@
     build = 0;
     timer = 0;
     shake = 0;
+    streak = 0;
+    streakTimer = 0;
+    freezeTime = 0;
+    slowTime = 0;
+    nearDeathCooldown = 0;
+    blackoutTime = 0;
     mouse.down = false;
     state = 'playing';
+    music?.start(0);
     overlay.classList.add('hidden');
     beginWave();
   }
@@ -183,6 +255,8 @@
   let audio = null,
     master = null,
     noiseBuffer = null,
+    muffler = null,
+    music = null,
     muted = false;
   const lastPlayed = {};
   function startAudio() {
@@ -195,10 +269,21 @@
     audio = new AudioCtx();
     master = audio.createGain();
     master.gain.value = muted ? 0 : 0.5;
-    master.connect(audio.destination);
+    // Everything passes a filter (muffles sound at low health) and a compressor (stops loud pile-ups).
+    muffler = audio.createBiquadFilter();
+    muffler.type = 'lowpass';
+    muffler.frequency.value = 18000;
+    master.connect(muffler);
+    const compressor = audio.createDynamicsCompressor();
+    muffler.connect(compressor);
+    compressor.connect(audio.destination);
     noiseBuffer = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    const musicVolume = audio.createGain();
+    musicVolume.gain.value = 0.85;
+    musicVolume.connect(master);
+    music = createMusic(audio, musicVolume, noiseBuffer);
   }
   function toggleMute() {
     muted = !muted;
@@ -304,6 +389,48 @@
     build() {
       tone('square', 180, 260, 0.09, 0.2);
     },
+    empty() {
+      tone('square', 900, 500, 0.03, 0.12);
+    },
+    reload() {
+      noise(3000, 0.05, 0.3);
+      tone('square', 320, 200, 0.05, 0.12);
+    },
+    loaded() {
+      noise(4200, 0.04, 0.35);
+      tone('square', 420, 640, 0.06, 0.14);
+    },
+    siren() {
+      for (let i = 0; i < 2; i++) {
+        tone('sawtooth', 380, 820, 0.4, 0.16, i * 0.8);
+        tone('sawtooth', 820, 380, 0.4, 0.16, i * 0.8 + 0.4);
+      }
+    },
+    rage() {
+      tone('sawtooth', 180, 420, 0.5, 0.3);
+      tone('sawtooth', 190, 380, 0.6, 0.25, 0.08);
+    },
+    powerDown() {
+      tone('sawtooth', 320, 30, 1.1, 0.35);
+    },
+    powerUp() {
+      tone('triangle', 80, 440, 0.4, 0.25);
+    },
+    steam() {
+      noise(5000, 0.8, 0.22);
+    },
+    streak() {
+      const base = 440 * (1 + streakTier() * 0.25);
+      tone('triangle', base, base, 0.08, 0.25);
+      tone('triangle', base * 1.5, base * 1.5, 0.14, 0.25, 0.07);
+    },
+    streakLost() {
+      tone('triangle', 420, 160, 0.25, 0.18);
+    },
+    nearDeath() {
+      tone('sine', 1400, 900, 0.9, 0.2);
+      tone('sine', 60, 30, 0.6, 0.8);
+    },
   };
   function play(name) {
     if (!audio || muted) return;
@@ -319,9 +446,357 @@
   }
   function beginWave() {
     phase = 'wave';
-    spawnQueue = 4 + floor * 2 + wave * 2;
-    spawnTimer = 1;
+    spawnQueue = 13 + waveStrength() * 5;
+    spawnTimer = 0.8;
+    waveTimer = 40 + waveStrength() * 2;
+    raged = false;
+    // The very first wave has no blackout or surge, so players can learn the controls.
+    surgeTimer = waveStrength() > 0 ? rand(8, 11) : Infinity;
+    blackoutIn = waveStrength() > 0 ? rand(7, 14) : Infinity;
     announce('FLOOR 0' + floor + '  /  WAVE 0' + wave);
+  }
+  function enterNextFloor() {
+    floor++;
+    wave = 1;
+    bullets = [];
+    decals = [];
+    particles = [];
+    for (const p of pickups) player.scrap += p.value;
+    pickups = [];
+    // The next floor has a different layout, so old defenses are sold back at full price.
+    for (const t of towers) player.scrap += towerCost(t.type);
+    towers = [];
+    player.x = W / 2;
+    player.y = 310;
+    fields.small = fields.boss = null;
+    music?.start(floor - 1);
+    beginWave();
+  }
+  function towerCost(type) {
+    return type === 1 ? 60 : 100;
+  }
+  function updateWave(dt) {
+    if (phase === 'wave') {
+      waveTimer -= dt;
+      spawnTimer -= dt;
+      surgeTimer -= dt;
+      if (spawnQueue > 0 && spawnTimer <= 0 && enemies.length < MAX_ALIVE) {
+        spawnPack(Math.floor(rand(3, 5.5)));
+        spawnTimer = rand(2.3, 3.2) - waveStrength() * 0.16;
+      }
+      if (spawnQueue > 0 && surgeTimer <= 0) {
+        surgeTimer = rand(11, 14);
+        announce('THEY ARE COMING FROM EVERYWHERE', 2);
+        play('siren');
+        shake = 5;
+        for (let i = 0; i < 3; i++) spawnPack(2 + floor);
+      }
+      if (spawnQueue === 0 && enemies.length === 0) {
+        if (wave < 3) {
+          phase = 'break';
+          phaseTimer = 4;
+          heal(15);
+          play('clear');
+          announce('WAVE CLEAR  /  +15 HEALTH', 3);
+          openPerks();
+        } else startBoss();
+      } else if (spawnQueue === 0 && waveTimer <= 0) {
+        if (wave < 3) {
+          phase = 'break';
+          phaseTimer = 0;
+          announce('TOO SLOW  /  THEY KEEP COMING', 3);
+          openPerks();
+        } else startBoss();
+      } else if (spawnQueue === 0) enrageLast();
+    } else if (phase === 'break') {
+      phaseTimer -= dt;
+      if (phaseTimer <= 0) {
+        wave++;
+        beginWave();
+      }
+    } else if (phase === 'boss') {
+      phaseTimer -= dt;
+      if (phaseTimer <= 0) {
+        spawnEnemy('boss', pickSpawnSide(), rand(0.3, 0.7));
+        play('boss');
+        phase = 'bossfight';
+        spawnTimer = 7;
+      }
+    } else if (phase === 'bossfight') {
+      const bossAlive = enemies.some((e) => e.type === 'boss');
+      spawnTimer -= dt;
+      if (bossAlive && spawnTimer <= 0) {
+        spawnTimer = 8;
+        if (enemies.length < 14) {
+          spawnQueue = 3;
+          spawnPack(3);
+        }
+      }
+      if (!bossAlive && enemies.length) enrageLast();
+      if (enemies.length) return;
+      if (floor === 3) {
+        end(true);
+        return;
+      }
+      phase = 'transition';
+      phaseTimer = 5;
+      heal(40);
+      player.scrap += 50;
+      play('clear');
+      announce('FLOOR CLEAR  /  +40 HEALTH +50 SCRAP', 4);
+      openPerks();
+    } else if (phase === 'transition') {
+      phaseTimer -= dt;
+      if (phaseTimer <= 0) enterNextFloor();
+    }
+  }
+  function startBoss() {
+    phase = 'boss';
+    phaseTimer = 3;
+    raged = false;
+    announce('WARNING  /  ' + floors[floor - 1].boss, 3);
+    play('siren');
+  }
+  // The last few go berserk, so the end of a wave is a sprint instead of a cleanup.
+  function enrageLast() {
+    if (enemies.length > RAGE_COUNT) return;
+    for (const e of enemies) if (e.type !== 'boss') e.rage = true;
+    if (raged) return;
+    raged = true;
+    play('rage');
+    announce('THE LAST ONES ARE ENRAGED', 1.8);
+  }
+  function updateBlackout(dt) {
+    if (blackoutTime > 0) {
+      blackoutTime -= dt;
+      if (blackoutTime <= 0) play('powerUp');
+      return;
+    }
+    if (phase !== 'wave') return;
+    blackoutIn -= dt;
+    if (blackoutIn <= 0) {
+      blackoutIn = Infinity;
+      blackoutTime = 8;
+      play('powerDown');
+      announce('BLACKOUT', 2);
+    }
+  }
+  function lampPower() {
+    if (blackoutTime > 0) return blackoutTime < 0.5 ? 1 - blackoutTime * 2 : 0;
+    return blackoutIn < 1.2 && phase === 'wave' ? 0.55 + Math.sin(last / 70) * 0.4 : 1;
+  }
+  function streakTier() {
+    return Math.min(STREAK_TIERS, Math.floor(streak / STREAK_STEP));
+  }
+  function addToStreak() {
+    const before = streakTier();
+    streak++;
+    streakTimer = STREAK_TIME;
+    if (streakTier() > before) play('streak');
+  }
+  function updateTension(dt) {
+    nearDeathCooldown -= dt;
+    // Breaks between waves do not cost the player their streak.
+    if (streak > 0 && (phase === 'wave' || phase === 'bossfight')) {
+      streakTimer -= dt;
+      if (streakTimer <= 0) {
+        if (streakTier() > 0) play('streakLost');
+        streak = 0;
+      }
+    }
+  }
+  // 0 is calm, 1 is panic. Drives the music.
+  function danger() {
+    if (state === 'perk') return 0.12;
+    let close = 0;
+    for (const e of enemies) close += clamp(1 - dist(e, player) / 330, 0, 1);
+    let level = 0.16 + close / 7 + (enemies.length / MAX_ALIVE) * 0.4;
+    if (phase === 'boss' || phase === 'bossfight') level += 0.3;
+    if (blackoutTime > 0) level += 0.15;
+    if (player.hp < player.max * 0.3) level += 0.2;
+    return clamp(level, 0, 1);
+  }
+  function updateSound(dt) {
+    if (!audio || !player) return;
+    const muffled = state === 'perk' || (state === 'playing' && player.hp < player.max * 0.3);
+    muffler.frequency.setTargetAtTime(muffled ? 1100 : 18000, audio.currentTime, 0.15);
+    if (state === 'playing' || state === 'perk') music.update(danger(), dt);
+  }
+
+  // Map geometry
+  function touchesBox([bx, by, bw, bh], x, y, r) {
+    return Math.hypot(x - clamp(x, bx, bx + bw), y - clamp(y, by, by + bh)) < r;
+  }
+  function hitsWall(x, y, r) {
+    return floors[floor - 1].walls.some((box) => touchesBox(box, x, y, r));
+  }
+  function inWater(o) {
+    return floors[floor - 1].water.some((box) => touchesBox(box, o.x, o.y, 1));
+  }
+  function keepInRoom(o) {
+    o.x = clamp(o.x, arena.x + 12, arena.x + arena.w - 12);
+    o.y = clamp(o.y, arena.y + 12, arena.y + arena.h - 12);
+  }
+  // Moves a circle out of any wall it overlaps, and keeps it inside the room.
+  function keepInBounds(o, r) {
+    // Room first: a circle shoved past the edge could otherwise be pulled back into a wall.
+    keepInRoom(o);
+    for (const [bx, by, bw, bh] of floors[floor - 1].walls) {
+      const nx = clamp(o.x, bx, bx + bw),
+        ny = clamp(o.y, by, by + bh),
+        d = Math.hypot(o.x - nx, o.y - ny);
+      if (d >= r) continue;
+      if (d > 0) {
+        o.x = nx + ((o.x - nx) / d) * r;
+        o.y = ny + ((o.y - ny) / d) * r;
+        continue;
+      }
+      // Some walls touch the edge of the room, so only leave through sides that are inside it.
+      const inside = (gap, room) => (room > r + 12 ? gap : Infinity),
+        left = inside(o.x - bx, bx - arena.x),
+        right = inside(bx + bw - o.x, arena.x + arena.w - bx - bw),
+        top = inside(o.y - by, by - arena.y),
+        bottom = inside(by + bh - o.y, arena.y + arena.h - by - bh),
+        nearest = Math.min(left, right, top, bottom);
+      if (nearest === left) o.x = bx - r;
+      else if (nearest === right) o.x = bx + bw + r;
+      else if (nearest === top) o.y = by - r;
+      else o.y = by + bh + r;
+    }
+    keepInRoom(o);
+  }
+  // Distance along a direction to the first wall, or Infinity.
+  function rayToWall(x, y, dx, dy, pad = 0) {
+    let first = Infinity;
+    for (const [bx, by, bw, bh] of floors[floor - 1].walls) {
+      let near = 0,
+        far = Infinity;
+      for (const [origin, direction, low, high] of [
+        [x, dx, bx - pad, bx + bw + pad],
+        [y, dy, by - pad, by + bh + pad],
+      ]) {
+        if (Math.abs(direction) < 1e-9) {
+          if (origin < low || origin > high) far = -1;
+          continue;
+        }
+        const a = (low - origin) / direction,
+          b = (high - origin) / direction;
+        near = Math.max(near, Math.min(a, b));
+        far = Math.min(far, Math.max(a, b));
+      }
+      if (near <= far) first = Math.min(first, near);
+    }
+    return first;
+  }
+  function pathClear(a, b, pad = 0) {
+    const d = dist(a, b);
+    return d < 1 || rayToWall(a.x, a.y, (b.x - a.x) / d, (b.y - a.y) / d, pad) >= d;
+  }
+
+  // Pathfinding: a grid holding every cell's walking distance to the player. Zombies step downhill.
+  const CELL = 24,
+    COLS = 38,
+    ROWS = 19,
+    fields = { small: null, boss: null, timer: 0 };
+  const cellCenter = (c, r) => ({ x: arena.x + CELL * (c + 0.5), y: arena.y + CELL * (r + 0.5) });
+  function cellOf(o) {
+    return {
+      c: clamp(Math.floor((o.x - arena.x) / CELL), 0, COLS - 1),
+      r: clamp(Math.floor((o.y - arena.y) / CELL), 0, ROWS - 1),
+    };
+  }
+  function buildField(radius) {
+    const cost = new Float32Array(COLS * ROWS).fill(Infinity),
+      open = [],
+      queue = [];
+    for (let r = 0; r < ROWS; r++)
+      for (let c = 0; c < COLS; c++) {
+        const p = cellCenter(c, r);
+        open.push(!hitsWall(p.x, p.y, radius));
+      }
+    const { c, r } = cellOf(player);
+    for (let y = Math.max(0, r - 1); y <= Math.min(ROWS - 1, r + 1); y++)
+      for (let x = Math.max(0, c - 1); x <= Math.min(COLS - 1, c + 1); x++) {
+        const p = cellCenter(x, y);
+        if (!open[y * COLS + x] || !pathClear(p, player)) continue;
+        cost[y * COLS + x] = dist(p, player) / CELL;
+        queue.push([x, y]);
+      }
+    for (let head = 0; head < queue.length; head++) {
+      const [x, y] = queue[head];
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx,
+            ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS || !open[ny * COLS + nx]) continue;
+          // No squeezing diagonally past a corner.
+          if (dx && dy && (!open[y * COLS + nx] || !open[ny * COLS + x])) continue;
+          const next = cost[y * COLS + x] + (dx && dy ? 1.42 : 1);
+          if (next < cost[ny * COLS + nx] - 0.01) {
+            cost[ny * COLS + nx] = next;
+            queue.push([nx, ny]);
+          }
+        }
+    }
+    return cost;
+  }
+  function updateFields(dt) {
+    fields.timer -= dt;
+    if (fields.timer > 0 && fields.small) return;
+    fields.timer = 0.2;
+    fields.small = buildField(13);
+    fields.boss = enemies.some((e) => e.type === 'boss') ? buildField(24) : null;
+  }
+  function wallRadius(e) {
+    return e.type === 'boss' ? 24 : e.r - 1;
+  }
+  function pathAngle(e) {
+    const direct = Math.atan2(player.y - e.y, player.x - e.x);
+    if (pathClear(e, player, wallRadius(e) - 1)) return direct;
+    const field = e.type === 'boss' ? fields.boss : fields.small;
+    if (!field) return direct;
+    const { c, r } = cellOf(e);
+    let best = Infinity,
+      target = null;
+    for (let y = Math.max(0, r - 1); y <= Math.min(ROWS - 1, r + 1); y++)
+      for (let x = Math.max(0, c - 1); x <= Math.min(COLS - 1, c + 1); x++) {
+        if (x === c && y === r) continue;
+        const p = cellCenter(x, y),
+          total = field[y * COLS + x] + dist(e, p) / CELL;
+        if (total < best && pathClear(e, p)) {
+          best = total;
+          target = p;
+        }
+      }
+    return target ? Math.atan2(target.y - e.y, target.x - e.x) : direct;
+  }
+  function ventState(i) {
+    const t = (timer + i * 1.5) % VENT.cycle;
+    if (t > VENT.cycle - VENT.burst) return 'burst';
+    return t > VENT.cycle - VENT.burst - VENT.warn ? 'warn' : 'idle';
+  }
+  function updateVents(dt) {
+    floors[floor - 1].vents.forEach(([x, y], i) => {
+      if (ventState(i) !== 'burst') return;
+      const vent = { x, y };
+      play('steam');
+      if (Math.random() < dt * 60)
+        particles.push({
+          x: x + rand(-14, 14),
+          y: y + rand(-10, 10),
+          vx: rand(-60, 60),
+          vy: rand(-150, -40),
+          life: rand(0.3, 0.7),
+          color: '#e8ddd0',
+          size: rand(4, 9),
+        });
+      if (dist(vent, player) < VENT.radius) hurtPlayer(10);
+      for (const e of enemies)
+        if (!e.dead && e.scald <= 0 && dist(vent, e) < VENT.radius + e.r / 2) {
+          e.scald = 0.3;
+          damage(e, 14, rand(0, 6));
+        }
+    });
   }
 
   function openPerks() {
@@ -368,10 +843,34 @@
     if (state !== 'playing' || player.inv > 0) return;
     player.hp -= n;
     player.inv = 0.65;
-    shake = 6;
+    shake = 7;
     particlesAt(player.x, player.y, '#db7259', 10);
     play('hurt');
     if (player.hp <= 0) end(false);
+    else if (player.hp < player.max * 0.25 && nearDeathCooldown <= 0) {
+      // A close call slows time for a moment and leaves a chance to escape.
+      nearDeathCooldown = 15;
+      slowTime = 0.7;
+      player.inv = 1;
+      play('nearDeath');
+    }
+  }
+  function startReload() {
+    const w = weapons[weapon];
+    if (!w.mag || player.reload > 0 || player.ammo[weapon] === w.mag) return;
+    player.reload = reloadTime();
+    play('reload');
+  }
+  function reloadTime() {
+    return weapons[weapon].reload * Math.pow(0.85, player.perks.rate);
+  }
+  function updateReload(dt) {
+    if (player.reload <= 0) return;
+    player.reload -= dt;
+    if (player.reload <= 0) {
+      player.ammo[weapon] = weapons[weapon].mag;
+      play('loaded');
+    }
   }
   function dash() {
     if (player.dashCooldown > 0) return;
@@ -397,15 +896,20 @@
     player.dashCooldown -= dt;
     const { dx, dy } = moveInput(),
       len = Math.hypot(dx, dy) || 1,
-      speed = 145 * (1 + player.perks.speed * 0.1);
+      speed = 145 * (1 + player.perks.speed * 0.1) * (inWater(player) ? 0.65 : 1);
     let vx = (dx / len) * speed,
       vy = (dy / len) * speed;
     if (player.dash > 0) {
       vx = Math.cos(player.dashAngle) * DASH.speed;
       vy = Math.sin(player.dashAngle) * DASH.speed;
     }
-    player.x = clamp(player.x + vx * dt, arena.x + 12, arena.x + arena.w - 12);
-    player.y = clamp(player.y + vy * dt, arena.y + 12, arena.y + arena.h - 12);
+    // Small steps keep a fast dash from passing through a wall.
+    const steps = Math.ceil((Math.hypot(vx, vy) * dt) / 8);
+    for (let i = 0; i < steps; i++) {
+      player.x += (vx * dt) / steps;
+      player.y += (vy * dt) / steps;
+      keepInBounds(player, 12);
+    }
     player.moving = Boolean(dx || dy);
     if (player.moving) player.step += dt * 11;
   }
@@ -418,9 +922,9 @@
       boss = type === 'boss',
       base = enemyTypes[type];
     return {
-      hp: Math.round(base.hp * (1 + n * (boss ? 0.16 : 0.13))),
-      speed: base.speed + n * (boss ? 0.5 : 1),
-      damage: Math.round(base.damage * (1 + n * 0.06)),
+      hp: Math.round(base.hp * (1 + n * (boss ? 0.16 : 0.1))),
+      speed: base.speed + n * (boss ? 1.5 : 2.6),
+      damage: Math.round(base.damage * (1 + n * 0.09)),
     };
   }
   function makeEnemy(type, x, y) {
@@ -442,40 +946,53 @@
       lunge: 0,
       lungeAngle: 0,
       fuse: 0,
+      rage: false,
+      scald: 0,
       step: rand(0, 6),
     };
   }
-  // Spitters join from wave 2 and exploders from wave 3, so each threat is met on its own first.
+  // New threats join one wave at a time, so each is met on its own first.
   function pickEnemyType() {
     const n = waveStrength(),
-      roll = Math.random();
-    const exploder = n >= 2 ? 0.14 : 0,
-      spitter = n >= 1 ? 0.16 : 0,
-      fast = 0.2 + floor * 0.05;
-    if (roll < exploder) return 'exploder';
-    if (roll < exploder + spitter) return 'spitter';
-    return roll < exploder + spitter + fast ? 'fast' : 'normal';
-  }
-  function spawnEnemy(boss = false) {
-    let side = Math.floor(rand(0, 4)),
-      x =
-        side === 0
-          ? arena.x + 10
-          : side === 1
-            ? arena.x + arena.w - 10
-            : rand(arena.x + 15, arena.x + arena.w - 15),
-      y =
-        side === 2
-          ? arena.y + 10
-          : side === 3
-            ? arena.y + arena.h - 10
-            : rand(arena.y + 15, arena.y + arena.h - 15);
-    if (dist({ x, y }, player) < 160) {
-      x = player.x < W / 2 ? arena.x + arena.w - 15 : arena.x + 15;
-      y = rand(arena.y + 20, arena.y + arena.h - 20);
+      odds = {
+        exploder: n >= 2 ? 0.12 : 0,
+        spitter: n >= 3 ? 0.11 : 0,
+        sprinter: n >= 1 ? 0.12 + n * 0.015 : 0,
+        fast: 0.2 + floor * 0.04,
+      };
+    let roll = Math.random();
+    for (const type in odds) {
+      roll -= odds[type];
+      if (roll < 0) return type;
     }
-    enemies.push(makeEnemy(boss ? 'boss' : pickEnemyType(), x, y));
-    if (boss) play('boss');
+    return 'normal';
+  }
+  // Sides: 0 left, 1 right, 2 top, 3 bottom. along runs from 0 to 1.
+  function sidePoint(side, along) {
+    const x = arena.x + 16 + along * (arena.w - 32),
+      y = arena.y + 16 + along * (arena.h - 32);
+    if (side === 0) return { x: arena.x + 14, y };
+    if (side === 1) return { x: arena.x + arena.w - 14, y };
+    return side === 2 ? { x, y: arena.y + 14 } : { x, y: arena.y + arena.h - 14 };
+  }
+  function pickSpawnSide() {
+    const sides = [0, 1, 2, 3].filter((side) => dist(sidePoint(side, 0.5), player) > 230);
+    return sides[Math.floor(rand(0, sides.length))];
+  }
+  function spawnPack(size) {
+    const side = pickSpawnSide(),
+      along = rand(0.1, 0.9);
+    for (let i = 0; i < size && spawnQueue > 0; i++) {
+      spawnEnemy(pickEnemyType(), side, clamp(along + rand(-0.09, 0.09), 0, 1));
+      spawnQueue--;
+    }
+  }
+  function spawnEnemy(type, side, along) {
+    let spot = sidePoint(side, along);
+    // Slide along the wall until the spot is free and not on top of the player.
+    for (let i = 0; i < 20 && (hitsWall(spot.x, spot.y, enemyTypes[type].r) || dist(spot, player) < 170); i++)
+      spot = sidePoint(side, Math.random());
+    enemies.push(makeEnemy(type, spot.x, spot.y));
   }
   function particlesAt(x, y, color, n = 6) {
     for (let i = 0; i < n; i++)
@@ -511,8 +1028,17 @@
   function fire() {
     let w = weapons[weapon],
       shotDamage = Math.round(
-        w.damage * (1 + (weaponLevels[weapon] - 1) * 0.25) * (1 + player.perks.power * 0.2),
+        w.damage *
+          (1 + (weaponLevels[weapon] - 1) * 0.25) *
+          (1 + player.perks.power * 0.2) *
+          (1 + streakTier() * 0.1),
       );
+    if (w.mag && player.reload > 0) return;
+    if (w.mag && player.ammo[weapon] <= 0) {
+      play('empty');
+      startReload();
+      return;
+    }
     player.fire = w.rate * Math.pow(0.85, player.perks.rate);
     play(w.name.toLowerCase());
     let a = player.angle;
@@ -523,7 +1049,7 @@
         let d = dist(player, e),
           ang = Math.atan2(e.y - player.y, e.x - player.x),
           diff = Math.atan2(Math.sin(ang - a), Math.cos(ang - a));
-        if (d < 68 + e.r && Math.abs(diff) < 0.85) {
+        if (d < 68 + e.r && Math.abs(diff) < 0.85 && pathClear(player, e)) {
           damage(e, shotDamage, a);
           hit = true;
         }
@@ -546,7 +1072,8 @@
       struck: [],
     });
     particlesAt(player.x + Math.cos(a) * 20, player.y + Math.sin(a) * 20, '#ffc374', 4);
-    shake = 1.5;
+    shake = Math.max(shake, 1.5);
+    if (--player.ammo[weapon] === 0) startReload();
   }
   function damage(e, n, a) {
     if (e.dead) return;
@@ -563,34 +1090,47 @@
     }
     e.dead = true;
     kills++;
-    heal(player.perks.leech);
+    addToStreak();
+    if (kills % 2 === 0) heal(player.perks.leech);
     play('kill');
     pickups.push({
       x: e.x,
       y: e.y,
-      value: Math.round(enemyTypes[e.type].scrap * (1 + player.perks.scrap * 0.25)),
+      value: Math.round(
+        enemyTypes[e.type].scrap * (1 + player.perks.scrap * 0.25) * (1 + streakTier() * 0.25),
+      ),
       life: 20,
     });
     decals.push({ x: e.x, y: e.y, r: rand(8, 18) });
     if (decals.length > 45) decals.shift();
     particlesAt(e.x, e.y, '#a5b57a', 12);
-    shake = e.type === 'boss' ? 8 : 2;
+    shake = Math.max(shake, e.type === 'boss' ? 12 : 2);
+    if (e.type === 'boss') freezeTime = 0.18;
     if (e.type === 'exploder') explode(e);
   }
   function explode(e) {
     play('explode');
     shake = 9;
+    freezeTime = Math.max(freezeTime, 0.05);
     particlesAt(e.x, e.y, '#f0944d', 26);
     particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, life: 0.25, color: '#ffbe78', ring: true });
     for (const other of enemies)
-      if (!other.dead && dist(e, other) < BLAST.radius + other.r)
+      if (!other.dead && dist(e, other) < BLAST.radius + other.r && pathClear(e, other))
         damage(other, e.damage * 3, Math.atan2(other.y - e.y, other.x - e.x));
-    if (dist(e, player) < BLAST.radius) hurtPlayer(e.damage);
+    if (dist(e, player) < BLAST.radius && pathClear(e, player)) hurtPlayer(e.damage);
   }
 
   function chase(e, a, speed, dt) {
     e.x += Math.cos(a) * speed * dt;
     e.y += Math.sin(a) * speed * dt;
+  }
+  function enemySpeed(e) {
+    const speed = e.rage ? Math.min(e.speed * 1.6, 140) : e.speed;
+    return inWater(e) ? speed * 0.65 : speed;
+  }
+  // Heads for the player, walking around walls when needed.
+  function hunt(e, d, dt) {
+    if (d > e.r + 12) chase(e, pathAngle(e), enemySpeed(e), dt);
   }
   function moveRunner(e, a, d, dt) {
     if (e.lunge > 0) {
@@ -607,17 +1147,18 @@
       }
       return;
     }
-    if (d < LUNGE.range && e.special <= 0) {
+    if (d < LUNGE.range && e.special <= 0 && pathClear(e, player, 6)) {
       e.windup = LUNGE.windup;
       e.special = rand(2.5, 4);
       return;
     }
-    if (d > e.r + 12) chase(e, a, e.speed, dt);
+    hunt(e, d, dt);
   }
   function moveSpitter(e, a, d, dt) {
-    if (d > 240) chase(e, a, e.speed, dt);
-    else if (d < 160) chase(e, a + Math.PI, e.speed, dt);
-    if (d < 340 && e.special <= 0) {
+    const sees = pathClear(e, player, 5);
+    if (e.rage || d > 240 || !sees) hunt(e, d, dt);
+    else if (d < 160) chase(e, a + Math.PI, enemySpeed(e), dt);
+    if (sees && d < 340 && e.special <= 0) {
       e.special = rand(2, 3);
       play('spit');
       bullets.push({
@@ -641,18 +1182,18 @@
       }
       return;
     }
-    if (d < BLAST.trigger) {
+    if (d < BLAST.trigger && pathClear(e, player)) {
       e.fuse = BLAST.fuse;
       play('fuse');
       return;
     }
-    chase(e, a, e.speed, dt);
+    hunt(e, d, dt);
   }
   function moveEnemy(e, a, d, dt) {
     if (e.type === 'fast') moveRunner(e, a, d, dt);
     else if (e.type === 'spitter') moveSpitter(e, a, d, dt);
     else if (e.type === 'exploder') moveExploder(e, a, d, dt);
-    else if (d > e.r + 12) chase(e, a, e.speed, dt);
+    else hunt(e, d, dt);
   }
   function separateEnemies() {
     for (let i = 0; i < enemies.length; i++)
@@ -671,10 +1212,7 @@
         b.x += Math.cos(angle) * overlap * (1 - shareA);
         b.y += Math.sin(angle) * overlap * (1 - shareA);
       }
-    for (const e of enemies) {
-      e.x = clamp(e.x, arena.x + 10, arena.x + arena.w - 10);
-      e.y = clamp(e.y, arena.y + 10, arena.y + arena.h - 10);
-    }
+    for (const e of enemies) keepInBounds(e, wallRadius(e));
   }
   function updateBullets(dt) {
     for (const b of bullets) {
@@ -682,6 +1220,10 @@
       b.y += b.vy * dt;
       b.life -= dt;
       if (b.x < arena.x || b.x > arena.x + arena.w || b.y < arena.y || b.y > arena.y + arena.h) b.life = 0;
+      if (b.life > 0 && hitsWall(b.x, b.y, 2)) {
+        b.life = 0;
+        particlesAt(b.x, b.y, b.friendly ? '#d8c9a0' : '#b7e06a', 3);
+      }
       if (b.life <= 0) continue;
       if (!b.friendly) {
         if (dist(b, player) < 15 && player.inv <= 0) {
@@ -710,13 +1252,13 @@
     }
     heartTimer -= dt;
     if (player.hp < player.max * 0.3 && heartTimer <= 0) {
-      heartTimer = 0.95;
+      heartTimer = 0.4 + (player.hp / player.max) * 1.6;
       play('heart');
     }
   }
 
   function place() {
-    let cost = build === 1 ? 60 : 100;
+    let cost = towerCost(build);
     if (player.scrap < cost) {
       announce('NOT ENOUGH SCRAP', 1.2);
       return;
@@ -729,6 +1271,7 @@
       y < arena.y + 20 ||
       y > arena.y + arena.h - 20 ||
       dist({ x, y }, player) < 30 ||
+      hitsWall(x, y, 14) ||
       towers.some((t) => dist(t, { x, y }) < 38)
     ) {
       announce('CAN’T BUILD THERE', 1.2);
@@ -748,75 +1291,26 @@
     player.flash -= dt;
     player.swing -= dt;
     player.inv -= dt;
+    updateReload(dt);
     movePlayer(dt);
     updateAmbience(dt);
     player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
     if (mouse.down && !build && player.fire <= 0) fire();
     if (state !== 'playing') return;
-    if (phase === 'wave') {
-      spawnTimer -= dt;
-      if (spawnQueue > 0 && spawnTimer <= 0) {
-        spawnEnemy();
-        spawnQueue--;
-        spawnTimer = rand(0.8, 1.5);
-      }
-      if (spawnQueue === 0 && enemies.length === 0) {
-        if (wave < 3) {
-          phase = 'break';
-          phaseTimer = 7;
-          heal(12);
-          play('clear');
-          announce('WAVE CLEAR  /  +12 HEALTH', 3);
-          openPerks();
-          return;
-        } else {
-          phase = 'boss';
-          phaseTimer = 3;
-          announce('WARNING  /  ' + floors[floor - 1].boss, 3);
-        }
-      }
-    } else if (phase === 'break') {
-      phaseTimer -= dt;
-      if (phaseTimer <= 0) {
-        wave++;
-        beginWave();
-      }
-    } else if (phase === 'boss') {
-      phaseTimer -= dt;
-      if (phaseTimer <= 0) {
-        spawnEnemy(true);
-        phase = 'bossfight';
-      }
-    } else if (phase === 'bossfight' && enemies.length === 0) {
-      if (floor === 3) {
-        end(true);
-        return;
-      }
-      phase = 'transition';
-      phaseTimer = 5;
-      heal(35);
-      player.scrap += 50;
-      play('clear');
-      announce('FLOOR CLEAR  /  +35 HEALTH +50 SCRAP', 4);
-      openPerks();
-      return;
-    } else if (phase === 'transition') {
-      phaseTimer -= dt;
-      if (phaseTimer <= 0) {
-        floor++;
-        wave = 1;
-        bullets = [];
-        for (const p of pickups) player.scrap += p.value;
-        pickups = [];
-        beginWave();
-      }
-    }
+    updateWave(dt);
+    if (state !== 'playing') return;
+    updateBlackout(dt);
+    updateTension(dt);
+    updateFields(dt);
+    updateVents(dt);
+    if (state !== 'playing') return;
     for (const e of enemies) {
       if (e.dead) continue;
       e.hit -= dt;
       e.attack -= dt;
       e.spawn -= dt;
       e.special -= dt;
+      e.scald -= dt;
       const from = { x: e.x, y: e.y };
       moveEnemy(e, Math.atan2(player.y - e.y, player.x - e.x), dist(player, e), dt);
       e.step += dist(from, e) * 0.2;
@@ -840,7 +1334,7 @@
       for (const e of enemies) {
         if (e.dead) continue;
         let d = dist(t, e);
-        if (d < best) {
+        if (d < best && pathClear(t, e)) {
           best = d;
           target = e;
         }
@@ -903,6 +1397,7 @@
     particles = particles.filter((p) => p.life > 0);
   }
   function end(win) {
+    music?.stop();
     state = 'end';
     mouse.down = false;
     overlay.classList.remove('hidden');
@@ -994,6 +1489,38 @@
           y += scatter(i * 9 + n) > 0.5 ? 3 : -3;
         }
       }
+    for (const [x, y, w, h] of floors[index].water) {
+      box(x, y, w, h, '#1c3f38');
+      for (let i = 0; i < (w * h) / 900; i++)
+        box(
+          x + scatter(i + x) * (w - 22),
+          y + scatter(i + y + 70) * (h - 3),
+          8 + scatter(i) * 12,
+          2,
+          i % 3 ? '#2c5e50' : '#4d8872',
+        );
+    }
+    for (const [x, y] of floors[index].vents) {
+      oval(x, y, 23, 17, '#1b100c');
+      for (let i = -2; i <= 2; i++) box(x - 17, y + i * 6 - 1, 34, 3, '#8a6550');
+    }
+    for (const [x, y, w, h] of floors[index].walls) {
+      box(x + 5, y + 7, w, h, '#00000070');
+      box(x - 1, y - 1, w + 2, h + 2, '#0a0e0c');
+      box(x, y, w, h, palette.trim);
+      box(x + 3, y + 3, w - 6, h - 15, palette.wall);
+      box(x, y, w, 2, palette.light);
+      box(x, y + h - 11, w, 11, '#0f1413');
+      if (theme === 'cells') for (let i = 3; i < w - 2; i += 7) box(x + i, y + h - 11, 2, 11, palette.light);
+      if (theme === 'drain') for (let i = 0; i < w; i += 12) box(x + i, y + h - 9, 10, 4, palette.trim);
+      if (theme === 'boiler') {
+        for (let i = 10; i < w - 20; i += 24) {
+          box(x + i, y + h - 9, 14, 7, '#e8692c');
+          box(x + i + 2, y + h - 6, 10, 3, '#ffc15e');
+        }
+        for (let i = 6; i < w; i += 14) box(x + i, y + 6, 3, 3, palette.light);
+      }
+    }
     // Back wall and its fittings stay inside the strip the player cannot reach.
     box(arena.x, arena.y - 8, arena.w, 20, palette.wall);
     box(arena.x, arena.y + 11, arena.w, 2, palette.trim);
@@ -1070,7 +1597,7 @@
     ctx.fill();
   }
   function enemyScale(e) {
-    return e.type === 'boss' ? 1.8 : 1;
+    return e.type === 'boss' ? 1.8 : e.type === 'sprinter' ? 0.85 : 1;
   }
   // Runs draw() inside the enemy's current walking pose, so body and glowing eyes stay aligned.
   function posed(e, draw) {
@@ -1116,8 +1643,10 @@
   function drawEnemyGlow(e) {
     const look = lookOffset(e);
     posed(e, () => {
-      glow(-5 + look, -7, 8, '#ff5a3c', 0.32);
-      glow(5 + look, -7, 8, '#ff5a3c', 0.32);
+      const size = e.rage ? 14 : 8,
+        strength = e.rage ? 0.75 : 0.32;
+      glow(-5 + look, -7, size, '#ff5a3c', strength);
+      glow(5 + look, -7, size, '#ff5a3c', strength);
       rect(-7 + look, -9, 4, 3, '#ff7a5c');
       rect(3 + look, -9, 4, 3, '#ff7a5c');
       if (e.type === 'spitter') rect(-4, -5, 8, 4, '#b7e06a');
@@ -1213,7 +1742,8 @@
     glowSprites = {};
   let lightLayer = null,
     coneSprite = null,
-    vignette = null;
+    vignette = null,
+    redEdge = null;
   function glowSprite(color) {
     if (glowSprites[color]) return glowSprites[color];
     const sprite = newCanvas(128, 128),
@@ -1251,6 +1781,13 @@
       g.arc(0, CONE_RANGE / 2, CONE_RANGE, -half, half);
       g.fill();
     }
+    redEdge = newCanvas(W, H);
+    g = redEdge.getContext('2d');
+    const red = g.createRadialGradient(W / 2, H / 2, 230, W / 2, H / 2, 560);
+    red.addColorStop(0, '#c0201000');
+    red.addColorStop(1, '#c02010ff');
+    g.fillStyle = red;
+    g.fillRect(0, 0, W, H);
     vignette = newCanvas(W, H);
     g = vignette.getContext('2d');
     const edge = g.createRadialGradient(W / 2, H / 2, 260, W / 2, H / 2, 580);
@@ -1264,8 +1801,9 @@
     const lights = [],
       add = (x, y, r, color, power, tint) => lights.push({ x, y, r, color, power, tint });
     const { lamps, palette } = floors[floor - 1];
+    const lit = lampPower();
     lamps.forEach(([x, y], i) => {
-      const flicker = 0.92 + Math.sin(last / 90 + i * 5) * 0.03 + Math.sin(last / 730 + i * 2) * 0.05;
+      const flicker = lit * 0.92 + Math.sin(last / 90 + i * 5) * 0.03 + Math.sin(last / 730 + i * 2) * 0.05;
       add(x, y, 185, palette.lamp, 0.8 * flicker, 0.17 * flicker);
     });
     if (player) {
@@ -1283,6 +1821,10 @@
         );
       }
     }
+    floors[floor - 1].vents.forEach(([x, y], i) => {
+      if (ventState(i) === 'warn') add(x, y, 62, '#ff5a2c', 0.8, 0.5);
+      if (ventState(i) === 'burst') add(x, y, 85, '#ffe0c0', 0.8, 0.3);
+    });
     for (const t of towers) {
       const firing = towerFlash(t);
       add(t.x, t.y, firing ? 110 : 60, t.type === 1 ? '#ffc46b' : '#6fe8e0', 0.55, firing ? 0.35 : 0.12);
@@ -1305,8 +1847,22 @@
     }
     return lights;
   }
+  // The flashlight stops at walls, so zombies can hide behind them.
+  function clipToSight(g) {
+    g.beginPath();
+    g.moveTo(player.x, player.y);
+    for (let i = 0; i <= 60; i++) {
+      const a = player.angle - 0.5 + i / 60,
+        dx = Math.cos(a),
+        dy = Math.sin(a),
+        reach = Math.min(CONE_RANGE, rayToWall(player.x, player.y, dx, dy) + 14);
+      g.lineTo(player.x + dx * reach, player.y + dy * reach);
+    }
+    g.clip();
+  }
   function drawCone(g, alpha) {
     g.save();
+    clipToSight(g);
     g.globalAlpha = alpha;
     g.translate(player.x, player.y);
     g.rotate(player.angle);
@@ -1322,6 +1878,9 @@
     g.globalAlpha = 1;
     g.clearRect(0, 0, W, H);
     g.fillStyle = floors[floor - 1].palette.dark;
+    g.fillRect(0, 0, W, H);
+    // In a blackout the room goes almost fully black.
+    g.globalAlpha = (1 - lampPower()) * 0.6;
     g.fillRect(0, 0, W, H);
     g.globalCompositeOperation = 'destination-out';
     for (const l of lights) {
@@ -1361,6 +1920,28 @@
       ctx.stroke();
     } else rect(p.x, p.y, p.size, p.size, p.color);
   }
+  function drawDanger() {
+    if (player.reload > 0 && weapons[weapon].mag) {
+      const done = 1 - player.reload / reloadTime();
+      rect(player.x - 17, player.y - 31, 34, 6, '#0a0e0c');
+      rect(player.x - 16, player.y - 30, 32 * clamp(done, 0, 1), 4, '#f5c27e');
+    }
+    const low = player.hp < player.max * 0.3,
+      hurt = clamp((player.inv - 0.4) * 2, 0, 0.5);
+    ctx.globalAlpha = Math.max(hurt, low ? 0.42 + Math.sin(last / 170) * 0.16 : 0);
+    if (ctx.globalAlpha > 0) ctx.drawImage(redEdge, 0, 0);
+    ctx.globalAlpha = 1;
+  }
+  function drawStreak() {
+    if (streak < 2) return;
+    const tier = streakTier(),
+      color = ['#d4d7c3', '#f2c66e', '#f5a04c', '#ef7440', '#ff4d38'][tier];
+    text(streak + ' KILL STREAK', 915, 92, 14, color, 'right');
+    if (tier) text('SCRAP +' + tier * 25 + '%  DAMAGE +' + tier * 10 + '%', 915, 122, 10, color, 'right');
+    rect(795, 99, 120, 5, '#0a0e0c');
+    const width = 120 * clamp(streakTimer / STREAK_TIME, 0, 1);
+    rect(915 - width, 99, width, 5, color);
+  }
   function render() {
     ctx.clearRect(0, 0, W, H);
     ctx.save();
@@ -1395,6 +1976,7 @@
       }
     }
     for (const p of particles) drawParticle(p);
+    if (player) drawDanger();
     if (build && state === 'playing') {
       ctx.globalAlpha = 0.6;
       rect(mouse.x - 14, mouse.y - 14, 28, 28, build === 1 ? '#e8bf80' : '#7de4df');
@@ -1432,13 +2014,35 @@
     );
     if (phase === 'break' || phase === 'transition')
       text('ENTER TO START NOW', 570, 50, 9, '#e3a65e', 'center');
+    if (phase === 'wave') {
+      const left = Math.max(0, Math.ceil(waveTimer));
+      text(
+        (wave < 3 ? 'NEXT WAVE IN ' : 'BOSS IN ') + left,
+        570,
+        50,
+        10,
+        left <= 10 ? '#ff6a4c' : '#e3a65e',
+        'center',
+      );
+    }
+    drawStreak();
     text('◆ ' + player.scrap, 915, 35, 16, '#efc477', 'right');
     text('SCRAP', 915, 19, 9, '#9da694', 'right');
     rect(0, 555, W, 45, '#1b241e');
     rect(0, 555, W, 2, '#59634e');
     text('[ Q ]', 22, 582, 12, '#e9a963');
     text(weapons[weapon].name + ' LV ' + weaponLevels[weapon], 75, 582, 12, '#f0ebd6');
-    text('R UPGRADE / ' + (weaponLevels[weapon] >= 5 ? 'MAX' : upgradeCost()), 240, 582, 10, '#e9a963');
+    if (weapons[weapon].mag) {
+      const ammo = player.ammo[weapon];
+      text(
+        player.reload > 0 ? 'RELOADING' : ammo + ' / ' + weapons[weapon].mag,
+        178,
+        582,
+        12,
+        player.reload > 0 || ammo <= weapons[weapon].mag / 4 ? '#ff7a5c' : '#f5c27e',
+      );
+    }
+    text('E UPGRADE / ' + (weaponLevels[weapon] >= 5 ? 'MAX' : upgradeCost()), 290, 582, 10, '#e9a963');
     text('1 CANNON / 60', 450, 582, 10, build === 1 ? '#f5c27e' : '#b8c2ac');
     text('2 LASER / 100', 640, 582, 10, build === 2 ? '#9be7df' : '#b8c2ac');
     text('KILLS ' + kills, 920, 582, 11, '#96a18e', 'right');
@@ -1482,7 +2086,16 @@
     let dt = Math.min((t - last) / 1000 || 0, 0.05);
     last = t;
     shake = Math.max(0, shake - dt * 20);
-    update(dt);
+    let speed = 1;
+    if (state === 'playing' && freezeTime > 0) {
+      freezeTime -= dt;
+      speed = 0;
+    } else if (state === 'playing' && slowTime > 0) {
+      slowTime -= dt;
+      speed = 0.35;
+    }
+    update(dt * speed);
+    updateSound(dt);
     render();
     requestAnimationFrame(loop);
   }
@@ -1533,10 +2146,14 @@
     }
     if (k === 'q' && state === 'playing') {
       weapon = (weapon + 1) % 3;
+      player.reload = 0;
+      // Drawing a weapon takes a moment, so swapping is not a free escape from reloading.
+      player.fire = Math.max(player.fire, DRAW_TIME);
       build = 0;
       announce(weapons[weapon].name + ' EQUIPPED', 1);
     }
-    if (k === 'r' && state === 'playing') upgradeWeapon();
+    if (k === 'r' && state === 'playing') startReload();
+    if (k === 'e' && state === 'playing') upgradeWeapon();
     if ((k === '1' || k === '2') && state === 'playing') {
       build = build === Number(k) ? 0 : Number(k);
       mouse.down = false;
