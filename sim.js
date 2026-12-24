@@ -1139,8 +1139,9 @@
       bullets.push({
         id: nextId++,
         owner: player,
-        x: player.x + Math.cos(a) * 20,
-        y: player.y + Math.sin(a) * 20,
+        // From the body, not the muzzle, or a zombie on top of the player could never be hit.
+        x: player.x,
+        y: player.y,
         vx: Math.cos(a) * w.speed,
         vy: Math.sin(a) * w.speed,
         damage: shotDamage,
@@ -1168,8 +1169,9 @@
       e.hit = 0.12;
       e.x += Math.cos(a) * knockback;
       e.y += Math.sin(a) * knockback;
-      particlesAt(e.x, e.y, e.type === 'boss' ? '#dca278' : '#a2b579', 4);
+      const spot = [round(e.x), round(e.y), Math.round(a * 100) / 100];
       if (e.hp > 0) {
+        emit('blood', e.id, ...spot, push);
         play('hit');
         return;
       }
@@ -1191,9 +1193,8 @@
       });
       const decal = { x: e.x, y: e.y, r: rand(8, 18) };
       decals.push(decal);
-      emit('decal', decal);
       if (decals.length > 45) decals.shift();
-      particlesAt(e.x, e.y, '#a5b57a', 12);
+      emit('kill', e.id, ...spot, e.type);
       emit('shake', e.type === 'boss' ? 12 : 2);
       if (e.type === 'boss') emit('freeze', 0.18);
       if (e.type === 'exploder') explode(e, by);
@@ -1421,7 +1422,9 @@
         if (b.x < arena.x || b.x > arena.x + arena.w || b.y < arena.y || b.y > arena.y + arena.h) b.life = 0;
         if (b.life > 0 && hitsWall(b.x, b.y, 2)) {
           b.life = 0;
-          particlesAt(b.x, b.y, b.friendly ? '#d8c9a0' : '#b7e06a', 3);
+          if (b.friendly)
+            emit('chip', round(b.x), round(b.y), Math.round(Math.atan2(b.vy, b.vx) * 100) / 100);
+          else particlesAt(b.x, b.y, '#b7e06a', 3);
         }
         if (b.life <= 0) continue;
         if (!b.friendly) {

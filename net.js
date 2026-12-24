@@ -56,6 +56,10 @@ window.createNet = ({ onRoom, onEvent, onError, onStatus, onExpired }) => {
       }, 1500);
     };
   }
+  function close() {
+    leaving = true;
+    ws?.close();
+  }
   function receive(message) {
     if (message.t === 'room') {
       retries = 0;
@@ -76,8 +80,11 @@ window.createNet = ({ onRoom, onEvent, onError, onStatus, onExpired }) => {
       snapshots.push(message.s);
       if (snapshots.length > 20) snapshots.shift();
       for (const event of message.ev) onEvent(...event);
-    } else if (message.t === 'error') onError(message.text);
-    else if (message.t === 'expired') {
+    } else if (message.t === 'error') {
+      close();
+      onError(message.text);
+    } else if (message.t === 'expired') {
+      close();
       saveSeat(null);
       onExpired();
     }
@@ -147,9 +154,8 @@ window.createNet = ({ onRoom, onEvent, onError, onStatus, onExpired }) => {
       if (ws?.readyState === 1) ws.send(text);
     },
     leave() {
-      leaving = true;
       send({ t: 'leave' });
-      ws?.close();
+      close();
       saveSeat(null);
       snapshots = [];
     },

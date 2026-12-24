@@ -23,6 +23,7 @@ const FILES = {
   '/style.css': ['style.css', 'text/css'],
   '/sim.js': ['sim.js', 'text/javascript'],
   '/music.js': ['music.js', 'text/javascript'],
+  '/effects.js': ['effects.js', 'text/javascript'],
   '/net.js': ['net.js', 'text/javascript'],
   '/touch.js': ['touch.js', 'text/javascript'],
   '/game.js': ['game.js', 'text/javascript'],
@@ -40,6 +41,11 @@ const server = http.createServer((req, res) => {
   if (pathname === '/api/info') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ coop: true, address: lanAddress() }));
+    return;
+  }
+  if (pathname === '/api/rooms') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(openRooms()));
     return;
   }
   const file = Object.hasOwn(FILES, pathname) && FILES[pathname];
@@ -74,6 +80,16 @@ const cleanName = (name) =>
     .toUpperCase() || 'COP';
 const cleanWeapon = (weapon) => ([0, 1, 2].includes(weapon) ? weapon : 0);
 const online = (room) => room.members.filter((m) => m.ws);
+// The rooms a new player can join right now.
+const openRooms = () =>
+  [...rooms.values()]
+    .filter((room) => online(room).length && room.members.length < MAX_PLAYERS)
+    .map((room) => ({
+      code: room.code,
+      host: online(room)[0].name,
+      players: room.members.length,
+      started: Boolean(room.sim),
+    }));
 
 function send(ws, message) {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));

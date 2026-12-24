@@ -1,8 +1,8 @@
-// Touch controls: the left thumb moves, the right thumb aims and shoots, a short tap selects.
+// Touch controls: the left thumb moves, the right thumb can aim, a short tap selects.
 // While building, the right side places turrets instead.
 window.createTouch = ({ area, isBuilding, onTap, onBuild }) => {
   const RADIUS = 48,
-    DEAD_ZONE = 10,
+    DEAD_ZONE = 8,
     TAP_TIME = 300,
     out = { dx: 0, dy: 0, angle: 0, fire: false },
     sticks = { move: null, aim: null };
@@ -23,6 +23,9 @@ window.createTouch = ({ area, isBuilding, onTap, onBuild }) => {
       scale = length > RADIUS ? RADIUS / length : 1;
     stick.dx = dx * scale;
     stick.dy = dy * scale;
+    // The stick follows a thumb that slides past its edge, so turning around is always quick.
+    stick.x = t.clientX - stick.dx;
+    stick.y = t.clientY - stick.dy;
     stick.far ||= length > DEAD_ZONE;
     return length > DEAD_ZONE;
   }

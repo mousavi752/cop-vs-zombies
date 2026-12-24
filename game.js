@@ -29,6 +29,9 @@
   const TOUCH = matchMedia('(pointer: coarse)').matches || /[?&]touch\b/.test(location.search);
   // Phones show only the room itself. The bars above and below it become real buttons.
   const VIEW = TOUCH ? { y: 62, h: 493, text: 1.25 } : { y: 0, h: H, text: 1 };
+  const PHONE_ZOOM = 1.55,
+    // How far the gun finds targets, and how far off (in radians) your own aim may be and still hit.
+    AUTO_AIM = { range: 330, batRange: 60, assist: 0.25 };
   // Uniform, cap brim and cap top for each player.
   const UNIFORMS = [
     { body: '#4f7f92', brim: '#2c4c59', cap: '#6b9aa7', name: '#9fd0e0' },
@@ -73,7 +76,7 @@
   let keys = {},
     mouse = { x: 650, y: 300, down: false },
     particles = [],
-    decals = [],
+    corpses = [],
     build = 0,
     menu = false,
     message = '',
@@ -93,7 +96,10 @@
   const HINT_TIME = 12,
     HINTS = {
       move: { text: 'MOVE WITH  W A S D', done: () => player.moving },
-      shoot: { text: 'AIM WITH THE MOUSE  ·  HOLD CLICK TO SHOOT', done: () => mouse.down || touch?.fire },
+      shoot: {
+        text: 'AIM WITH THE MOUSE  ·  HOLD CLICK TO SHOOT',
+        done: () => mouse.down || touch?.fire || (TOUCH && hint.time > 3),
+      },
       dash: { text: 'PRESS SPACE TO DASH OUT OF TROUBLE', done: () => player.dash > 0 },
       scrap: { text: 'WALK OVER SCRAP TO PICK IT UP  ·  YOU BUY THINGS WITH IT' },
       build: { text: 'PRESS 1, THEN CLICK OR DRAG TO BUILD TURRETS', done: () => towers.length > 0 },
@@ -110,12 +116,12 @@
   // What to say instead on a phone.
   const TOUCH_HINTS = {
     move: 'DRAG YOUR LEFT THUMB TO MOVE',
-    shoot: 'DRAG YOUR RIGHT THUMB TO AIM AND SHOOT',
+    shoot: 'YOUR GUN AIMS AND SHOOTS BY ITSELF',
     dash: 'TAP DASH TO GET OUT OF TROUBLE',
-    build: 'TAP BUILD, PICK A TURRET, THEN TAP OR DRAG',
+    build: 'TAP BUILD, THEN TAP THE FLOOR TO PLACE TURRETS',
     gun: 'TAP GUN + TO MAKE YOUR GUN STRONGER',
     bot: 'BUILD MENU: HIRE A BOT  ·  IT FIXES TURRETS',
-    fix: 'TAP A DAMAGED TURRET TO FIX IT',
+    fix: 'STAND NEXT TO A DAMAGED TURRET AND TAP FIX',
   };
   const CONTROLS = [
       ['W A S D', 'MOVE'],
@@ -133,12 +139,12 @@
     ],
     TOUCH_CONTROLS = [
       ['LEFT THUMB', 'MOVE'],
-      ['RIGHT THUMB', 'AIM AND SHOOT'],
+      ['RIGHT THUMB', 'AIM YOURSELF, IF YOU WANT TO'],
       ['DASH', 'GET OUT OF TROUBLE'],
-      ['SWAP', 'CHANGE WEAPON'],
+      ['WEAPON NAME', 'CHANGE WEAPON'],
       ['GUN +', 'UPGRADE THIS WEAPON'],
       ['BUILD', 'TURRETS AND REPAIR BOTS'],
-      ['TAP A TURRET', 'FIX, LEVEL UP OR SELL IT'],
+      ['STAND BY A TURRET', 'FIX OR LEVEL IT UP. TAP IT TO SELL'],
     ];
   const PERK_CARD = { w: 250, h: 190, gap: 25, y: 215 };
   const rand = (a, b) => a + Math.random() * (b - a),
@@ -147,10 +153,58 @@
   const pad = (n) => String(n).padStart(2, '0'),
     touchesBox = ([bx, by, bw, bh], x, y, r) =>
       Math.hypot(x - clamp(x, bx, bx + bw), y - clamp(y, by, by + bh)) < r;
-  const puddles = Array.from({ length: 9 }, (_, i) => ({
-    ...floorSpot(i + 200),
-    r: 18 + scatter(i + 300) * 18,
-  })).filter((p) => ![...floors[1].walls, ...floors[1].water].some((box) => touchesBox(box, p.x, p.y, p.r)));
+  // Wet patches on each floor. They reflect the light around them.
+  const wetSpots = floors.map(({ walls, water }, index) =>
+    Array.from({ length: [6, 9, 4][index] }, (_, i) => ({
+      ...floorSpot(i + index * 200),
+      r: 18 + scatter(i + 100 + index * 200) * 18,
+    })).filter((p) => ![...walls, ...water].some((box) => touchesBox(box, p.x, p.y, p.r))),
+  );
+  const puddles = () => wetSpots[(floor - 1) % floors.length];
+
+  // Detail goes from 2 (everything) down to 0. It drops by itself on a slow device, see watchSpeed().
+  // Add ?detail=0 to the address to choose it yourself.
+  const SHARPEST = [1, 1.35, 2],
+    chosenDetail = new URLSearchParams(location.search).get('detail');
+  let detail = chosenDetail === null ? 2 : clamp(Number(chosenDetail) || 0, 0, 2),
+    // Canvas pixels for each unit of the room, without and with the camera zoom.
+    sharpness = 1,
+    pixel = 1;
+  const effects = window.createEffects({
+    W,
+    H,
+    arena,
+    hitsWall: (x, y) =>
+      sim.currentMap().walls.some(([bx, by, bw, bh]) => x > bx && x < bx + bw && y > by && y < by + bh),
+  });
+  effects.setDetail(detail);
+  // Draws at the resolution of the screen, so nothing gets stretched and blurry.
+  function fitCanvas() {
+    const wanted = (canvas.clientWidth * (window.devicePixelRatio || 1)) / W;
+    sharpness = clamp(wanted, 1, SHARPEST[detail]);
+    const width = Math.round(W * sharpness);
+    if (canvas.width === width && canvas.height === Math.round(VIEW.h * sharpness)) return;
+    canvas.width = width;
+    canvas.height = Math.round(VIEW.h * sharpness);
+  }
+  let watchedTime = 0,
+    watchedFrames = 0,
+    slowSpells = 0;
+  // Two slow spells of 3 seconds in a row mean the device cannot keep up.
+  function watchSpeed(ms) {
+    // One very long frame, for example after switching tabs, says nothing about the device.
+    if (state !== 'playing' || !detail || chosenDetail !== null || ms > 250) return;
+    watchedTime += ms;
+    watchedFrames++;
+    if (watchedTime < 3000) return;
+    slowSpells = watchedTime / watchedFrames > 25 ? slowSpells + 1 : 0;
+    watchedTime = watchedFrames = 0;
+    if (slowSpells < 2) return;
+    slowSpells = 0;
+    detail--;
+    effects.setDetail(detail);
+    fitCanvas();
+  }
 
   // Sound: everything is synthesized, so there are no audio files to load.
   let audio = null,
@@ -381,15 +435,33 @@
     freeze: (time) => (freezeTime = Math.max(freezeTime, time)),
     slow: (time) => (slowTime = time),
     hint: (id) => showHint(id),
-    particle: (p) => particles.push(p),
-    burst: (x, y, color, n) => burst(x, y, color, n),
-    decal(d) {
-      decals.push(d);
-      if (decals.length > 45) decals.shift();
+    particle(p) {
+      particles.push(p);
+      // Frost turrets also send out a ring, but only explosions are orange.
+      if (p.ring && p.color === '#ffbe78') effects.blast(p.x, p.y, p.radius || BLAST.radius);
     },
+    burst: (x, y, color, n) => burst(x, y, color, n),
+    blood(id, x, y, angle, push) {
+      const big = push > 3;
+      effects.hurt(x, y, angle, big);
+      if (big) staggers.set(id, { angle, time: STAGGER });
+    },
+    kill(id, x, y, angle, type) {
+      if (type === 'exploder') {
+        effects.gibs(x, y);
+        gone.set(id, 0.5);
+        return;
+      }
+      effects.kill(x, y, angle);
+      const room = sim.rayToWall(x, y, Math.cos(angle), Math.sin(angle)) - 12;
+      corpses.push({ id, x, y, type, angle, age: 0, slide: clamp(room, 0, type === 'boss' ? 8 : 20) });
+      if (corpses.length > MAX_CORPSES[detail]) corpses.shift();
+      gone.set(id, 0.5);
+    },
+    chip: (x, y, angle) => effects.chip(x, y, angle),
     floor(index) {
       particles = [];
-      decals = [];
+      clearFight();
       music?.start(index);
     },
     perks() {
@@ -398,6 +470,37 @@
       touch?.reset();
     },
   };
+  // Bodies stay on the floor for a while. gone holds enemies that already fell: in co-op the picture
+  // runs a moment behind the events, and would show them standing for a few more frames.
+  const CORPSE_TIME = 16,
+    MAX_CORPSES = [8, 18, 32],
+    STAGGER = 0.22,
+    staggers = new Map(),
+    gone = new Map(),
+    shownAmmo = new Map();
+  function clearFight() {
+    corpses = [];
+    staggers.clear();
+    gone.clear();
+    shownAmmo.clear();
+    effects.clear();
+  }
+  function updateFight(dt) {
+    for (const c of corpses) c.age += dt;
+    corpses = corpses.filter((c) => c.age < CORPSE_TIME);
+    for (const [id, s] of staggers) if ((s.time -= dt) <= 0) staggers.delete(id);
+    for (const [id, time] of gone) time > dt ? gone.set(id, time - dt) : gone.delete(id);
+    for (const p of players) {
+      const ammo = p.ammo[p.weapon],
+        key = p.weapon + ':' + ammo,
+        before = shownAmmo.get(p.id);
+      if (before === key) continue;
+      shownAmmo.set(p.id, key);
+      if (p.weapon < 2 && before === p.weapon + ':' + (ammo + 1))
+        effects.casing(p.x + Math.cos(p.angle) * 10, p.y + Math.sin(p.angle) * 10, p.angle);
+    }
+    effects.update(dt, sim.currentMap().theme);
+  }
   function handleEvent(type, ...args) {
     if (Object.hasOwn(EVENTS, type)) EVENTS[type](...args);
   }
@@ -543,9 +646,25 @@
     }
   }
 
+  // Snaps to whole canvas pixels, which keeps edges sharp without making movement jump.
+  const snap = (n) => Math.round(n * pixel) / pixel;
   function rect(x, y, w, h, c) {
     ctx.fillStyle = c;
-    ctx.fillRect(Math.round(x), Math.round(y), w, h);
+    ctx.fillRect(snap(x), snap(y), w, h);
+  }
+  // Lighter for k above 0, darker below.
+  const shades = {};
+  function shade(color, k) {
+    const key = color + k.toFixed(2);
+    if (shades[key]) return shades[key];
+    const to = k > 0 ? 255 : 0,
+      part = (i) => {
+        const v = parseInt(color.slice(i, i + 2), 16);
+        return Math.round(v + (to - v) * Math.abs(k))
+          .toString(16)
+          .padStart(2, '0');
+      };
+    return (shades[key] = '#' + part(1) + part(3) + part(5));
   }
   function text(s, x, y, size, color = '#e7e5d1', align = 'left') {
     ctx.fillStyle = color;
@@ -573,8 +692,9 @@
       y: arena.y + 50 + scatter(n + 50) * (arena.h - 100),
     };
   }
+  const ART_SCALE = 2;
   function buildFloorArt(index) {
-    const art = newCanvas(W, H),
+    const art = newCanvas(W * ART_SCALE, H * ART_SCALE),
       g = art.getContext('2d'),
       { theme, palette } = floors[index];
     const box = (x, y, w, h, c) => {
@@ -587,6 +707,7 @@
       g.ellipse(x, y, rx, ry, 0, 0, 7);
       g.fill();
     };
+    g.scale(ART_SCALE, ART_SCALE);
     box(0, 0, W, H, '#0b0e0d');
     g.save();
     g.beginPath();
@@ -604,6 +725,48 @@
           box(x + 22, y + 12, 5, 2, palette.grout);
         }
       }
+    // Years of dirt: soft stains, specks and cracks.
+    const speck = (n, w, h, c) => {
+      g.fillStyle = c;
+      g.fillRect(arena.x + scatter(n) * arena.w, arena.y + scatter(n + 0.37) * arena.h, w, h);
+    };
+    for (let i = 0; i < 80; i++) {
+      const r = 25 + scatter(i + 900) * 70;
+      g.globalAlpha = 0.1 + scatter(i + 950) * 0.2;
+      g.drawImage(
+        glowSprite(i % 4 ? '#05070a' : '#6b5a44'),
+        arena.x + scatter(i + 700) * arena.w - r,
+        arena.y + scatter(i + 800) * arena.h - r,
+        r * 2,
+        r * 1.5,
+      );
+    }
+    g.globalAlpha = 1;
+    for (let i = 0; i < 7000; i++) {
+      const size = 0.5 + scatter(i + 0.2) * 1.2;
+      speck(i + 0.1, size, size, i % 3 ? '#00000030' : '#ffffff14');
+    }
+    g.lineWidth = 0.8;
+    for (let i = 0; i < 22; i++) {
+      let { x, y } = floorSpot(i + 1200),
+        a = scatter(i + 1300) * 7;
+      g.strokeStyle = '#05070899';
+      g.beginPath();
+      g.moveTo(x, y);
+      for (let n = 0; n < 7; n++) {
+        a += (scatter(i * 11 + n) - 0.5) * 1.5;
+        x += Math.cos(a) * 8;
+        y += Math.sin(a) * 6;
+        g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+    if (theme !== 'drain')
+      for (const { x, y, r } of wetSpots[index]) {
+        oval(x, y, r, r * 0.55, theme === 'boiler' ? '#0f0a08a0' : '#0a121890');
+        oval(x + r * 0.5, y + r * 0.3, r * 0.6, r * 0.3, theme === 'boiler' ? '#0f0a08a0' : '#0a121890');
+        oval(x - r * 0.3, y - r * 0.2, r * 0.35, r * 0.06, '#ffffff1c');
+      }
     if (theme === 'cells')
       for (let i = 0; i < 9; i++) {
         const { x, y } = floorSpot(i + 1);
@@ -611,7 +774,7 @@
         box(x - 2, y + 9, 32, 2, '#59656f');
       }
     if (theme === 'drain')
-      for (const { x, y, r } of puddles) {
+      for (const { x, y, r } of wetSpots[index]) {
         oval(x, y, r, r * 0.55, '#24463d');
         oval(x, y, r * 0.86, r * 0.44, '#2f5b4d');
         oval(x - r * 0.25, y - r * 0.15, r * 0.3, r * 0.07, '#6fa088');
@@ -641,6 +804,15 @@
       oval(x, y, 23, 17, '#1b100c');
       for (let i = -2; i <= 2; i++) box(x - 17, y + i * 6 - 1, 34, 3, '#8a6550');
     }
+    // Corners collect darkness, which makes the walls look tall.
+    g.shadowColor = '#000000';
+    g.shadowBlur = 34 * ART_SCALE;
+    for (const [x, y, w, h] of floors[index].walls) box(x, y, w, h, '#000000');
+    g.shadowBlur = 50 * ART_SCALE;
+    g.strokeStyle = '#000000';
+    g.lineWidth = 14;
+    g.strokeRect(arena.x - 7, arena.y - 1, arena.w + 14, arena.h + 6);
+    g.shadowBlur = 0;
     for (const [x, y, w, h] of floors[index].walls) {
       box(x + 5, y + 7, w, h, '#00000070');
       box(x - 1, y - 1, w + 2, h + 2, '#0a0e0c');
@@ -648,6 +820,18 @@
       box(x + 3, y + 3, w - 6, h - 15, palette.wall);
       box(x, y, w, 2, palette.light);
       box(x, y + h - 11, w, 11, '#0f1413');
+      // Worn stone on top, lit from the upper left.
+      for (let i = 0; i < (w * h) / 22; i++) {
+        g.fillStyle = i % 2 ? '#ffffff0f' : '#0000002e';
+        g.fillRect(
+          x + 3 + scatter(i + x + y) * (w - 9),
+          y + 3 + scatter(i + x - y + 40) * (h - 19),
+          1 + scatter(i) * 3,
+          1,
+        );
+      }
+      box(x, y, 2, h - 11, palette.light + '66');
+      box(x + w - 2, y + 2, 2, h - 13, '#00000066');
       if (theme === 'cells') for (let i = 3; i < w - 2; i += 7) box(x + i, y + h - 11, 2, 11, palette.light);
       if (theme === 'drain') for (let i = 0; i < w; i += 12) box(x + i, y + h - 9, 10, 4, palette.trim);
       if (theme === 'boiler') {
@@ -688,21 +872,20 @@
     return art;
   }
   function drawFloor() {
-    ctx.drawImage((floorArt[sim.currentMap().theme] ??= buildFloorArt((floor - 1) % floors.length)), 0, 0);
-    ctx.fillStyle = sim.currentMap().palette.stain;
-    for (const d of decals) {
-      ctx.beginPath();
-      ctx.ellipse(d.x, d.y, d.r, d.r * 0.6, 0, 0, 7);
-      ctx.fill();
-      ctx.fillRect(d.x + d.r * 0.8, d.y - d.r * 0.5, 4, 3);
-      ctx.fillRect(d.x - d.r * 1.2, d.y + d.r * 0.3, 5, 4);
-    }
+    ctx.drawImage(
+      (floorArt[sim.currentMap().theme] ??= buildFloorArt((floor - 1) % floors.length)),
+      0,
+      0,
+      W,
+      H,
+    );
+    effects.drawFloor(ctx);
     if (sim.currentMap().theme === 'drain') drawRipples();
   }
   function drawRipples() {
     ctx.strokeStyle = '#a5d6bc';
     ctx.lineWidth = 1;
-    puddles.forEach((p, i) => {
+    puddles().forEach((p, i) => {
       const t = (last / 1800 + i * 0.37) % 1;
       ctx.globalAlpha = (1 - t) * 0.6;
       ctx.beginPath();
@@ -732,61 +915,183 @@
     ctx.beginPath();
     ctx.ellipse(x, y, r, r * 0.45, 0, 0, 7);
     ctx.fill();
+    // A longer one points away from the closest lamp.
+    if (!detail) return;
+    let lamp = null,
+      far = 260;
+    for (const [lx, ly] of sim.currentMap().lamps) {
+      const d = Math.hypot(x - lx, y - ly);
+      if (d < far) [lamp, far] = [[lx, ly], d];
+    }
+    if (!lamp) return;
+    const length = 6 + far * 0.13;
+    ctx.save();
+    ctx.translate(x, y - 2);
+    ctx.rotate(Math.atan2(y - lamp[1], x - lamp[0]));
+    ctx.globalAlpha *= (1 - far / 260) * 0.8 * lampPower();
+    ctx.beginPath();
+    ctx.ellipse(length / 2 + 2, 0, r * 0.6 + length / 2, r * 0.6, 0, 0, 7);
+    ctx.fill();
+    ctx.restore();
   }
   function enemyScale(e) {
     return e.type === 'boss' ? 1.8 : e.type === 'brute' ? 1.3 : e.type === 'sprinter' ? 0.85 : 1;
   }
   // Runs draw() inside the enemy's current walking pose, so body and glowing eyes stay aligned.
   function posed(e, draw) {
+    const limp = scatter(e.id + 0.7) > 0.5 && e.type !== 'sprinter',
+      hit = staggers.get(e.id),
+      scale = enemyScale(e);
     ctx.save();
-    ctx.translate(Math.round(e.x), Math.round(e.y));
-    ctx.scale(enemyScale(e), enemyScale(e));
+    ctx.translate(snap(e.x), snap(e.y));
+    if (hit && e.type !== 'boss') {
+      // Knocked back by a shot, then finding its feet again.
+      const k = hit.time / STAGGER;
+      ctx.translate(Math.cos(hit.angle) * 5 * k, Math.sin(hit.angle) * 4 * k);
+      ctx.rotate((Math.cos(hit.angle) * 0.38 * k) / scale);
+    }
+    ctx.scale(scale, scale);
     if (e.windup > 0 || e.fuse > 0) ctx.translate(Math.sin(last / 18), 0);
-    ctx.rotate(Math.sin(e.step) * 0.09);
-    ctx.translate(0, -Math.abs(Math.sin(e.step)) * 1.5);
+    ctx.rotate(Math.sin(e.step) * (limp ? 0.13 : 0.08) + (limp ? 0.07 : 0));
+    ctx.translate(0, -Math.abs(Math.sin(limp ? e.step / 2 : e.step)) * (limp ? 2.4 : 1.5));
     draw();
     ctx.restore();
   }
   function lookOffset(e) {
     return player ? Math.round(clamp((player.x - e.x) / 60, -1, 1) * 2) : 0;
   }
-  function drawEnemy(e) {
-    const s = enemyScale(e),
-      swing = Math.sin(e.step),
-      stride = Math.round(swing * 3),
-      look = lookOffset(e);
-    drawShadow(e.x, e.y + 14 * s, 13 * s);
-    let skin = e.hit > 0 ? '#fff1c8' : '#a8b689',
-      c = e.hit > 0 ? '#f1e4be' : enemyTypes[e.type].color;
-    if ((e.windup > 0 || e.fuse > 0) && Math.floor(timer * 14) % 2) c = '#ffe2a0';
-    else if (e.chill > 0 && e.hit <= 0) c = '#8fb8d8';
+  const SKINS = ['#a8b689', '#98a68c', '#b5ae8a', '#8c9f96'],
+    PANTS = ['#303d30', '#2f3543', '#40362c', '#33303a'],
+    HAIR = ['#2a211b', '#4a3a2a', '#1c1f22', '#6b675c'];
+  const REACHING = ['normal', 'fast', 'sprinter', 'spitter', 'exploder'];
+  // Every zombie looks a little different, always the same for the same id.
+  function enemyLook(e) {
+    const pick = (list, n) => list[Math.floor(scatter(e.id + n) * list.length)];
+    let skin = pick(SKINS, 0.1),
+      cloth = shade(enemyTypes[e.type].color, scatter(e.id + 0.2) * 0.3 - 0.2);
+    if (e.hit > 0) [skin, cloth] = ['#e8dcc0', shade(cloth, 0.45)];
+    else if ((e.windup > 0 || e.fuse > 0) && Math.floor(timer * 14) % 2) cloth = '#ffe2a0';
+    else if (e.chill > 0) [skin, cloth] = ['#a9c9dc', '#8fb8d8'];
+    return { skin, cloth, pants: pick(PANTS, 0.3), hair: pick(HAIR, 0.4) };
+  }
+  function enemyParts(e, { skin, cloth, pants, hair }, reaching) {
+    const stride = Math.round(Math.sin(e.step) * 3),
+      look = lookOffset(e),
+      dark = shade(cloth, -0.32),
+      side = scatter(e.id + 0.5) > 0.5 ? 1 : -1;
     const parts = [
-      [-8, 9, 6, 6 + Math.min(0, stride), '#303d30'],
-      [2, 9, 6, 6 - Math.max(0, stride), '#303d30'],
-      [-10, -8, 20, 18, c],
-      // Arms reach out while a runner is in the air.
-      [-13, (e.lunge > 0 ? -9 : -3) + stride, 5, 13, c],
-      [8, (e.lunge > 0 ? -9 : -3) - stride, 5, 13, c],
-      [-13, (e.lunge > 0 ? -11 : 9) + stride, 5, 3, skin],
-      [8, (e.lunge > 0 ? -11 : 9) - stride, 5, 3, skin],
-      [-8, -14, 16, 13, skin],
-      [-7 + look, -9, 4, 3, '#4a1f1a'],
-      [3 + look, -9, 4, 3, '#4a1f1a'],
+      [-8, 9, 6, 6 + Math.min(0, stride), pants],
+      [2, 9, 6, 6 - Math.max(0, stride), shade(pants, -0.2)],
+      [-10, -8, 20, 18, cloth],
     ];
-    if (e.type === 'exploder') parts.push([-12, -3, 24, 12, c]);
+    if (!reaching)
+      parts.push(
+        // Arms reach out while a runner is in the air.
+        [-13, (e.lunge > 0 ? -9 : -3) + stride, 5, 13, cloth],
+        [8, (e.lunge > 0 ? -9 : -3) - stride, 5, 13, dark],
+        [-13, (e.lunge > 0 ? -11 : 9) + stride, 5, 3, skin],
+        [8, (e.lunge > 0 ? -11 : 9) - stride, 5, 3, skin],
+      );
+    parts.push(
+      [-10, -8, 3, 18, shade(cloth, 0.16)],
+      [6, -8, 4, 18, dark],
+      [-7, 6, 13, 4, dark],
+      // A torn shirt with a wound under it, and dried blood.
+      [side * 3 - 3, 0, 6, 5, '#4a1713'],
+      [side * 3 - 2, 1, 4, 1, '#c9b896'],
+      [side * 3 - 2, 3, 3, 1, '#c9b896'],
+      [side * -4 - 1, -1, 3, 7, '#5e1a15'],
+      [-8, -14, 16, 13, skin],
+      [5, -14, 3, 13, shade(skin, -0.25)],
+      [-8, -4, 16, 3, shade(skin, -0.22)],
+    );
+    if (scatter(e.id + 0.6) > 0.25) parts.push([-8, -15, 16, 4, hair], [side > 0 ? 5 : -8, -13, 3, 6, hair]);
+    else parts.push([side * 3 - 2, -14, 5, 3, '#7a2a22']);
+    parts.push(
+      [-7 + look, -10, 5, 4, '#2a1512'],
+      [2 + look, -10, 5, 4, '#2a1512'],
+      [-4 + look, -5, 7, 3, '#2b0f0d'],
+      [-3 + look, -5, 1, 1, '#d8cfae'],
+      [0 + look, -5, 1, 1, '#d8cfae'],
+    );
+    if (e.type === 'exploder')
+      parts.push([-12, -3, 24, 12, cloth], [-12, 5, 24, 4, dark], [-9, -1, 5, 3, shade(cloth, 0.3)]);
     // Long arms, raised around whoever it holds.
     if (e.type === 'grabber') {
       const lift = e.hold ? -12 : 0;
-      parts.push([-18, -6 + lift, 6, 20, c], [12, -6 + lift, 6, 20, c]);
+      parts.push([-18, -6 + lift, 6, 20, cloth], [12, -6 + lift, 6, 20, dark]);
       parts.push(
         [-19, (e.hold ? -14 : 12) + lift / 3, 8, 5, skin],
         [11, (e.hold ? -14 : 12) + lift / 3, 8, 5, skin],
       );
     }
     if (e.type === 'brute')
-      parts.push([-13, -10, 26, 8, '#46545e'], [-9, -16, 18, 5, '#d9a441'], [-11, -12, 22, 2, '#d9a441']);
-    if (e.type === 'boss') parts.push([-10, -16, 20, 4, '#483b34'], [-6, -20, 12, 4, '#6d5040']);
-    posed(e, () => drawParts(parts));
+      parts.push(
+        [-13, -10, 26, 8, '#46545e'],
+        [-13, -10, 26, 2, '#6d808d'],
+        [-9, -16, 18, 5, '#d9a441'],
+        [-9, -16, 18, 2, '#f0c56a'],
+        [-11, -12, 22, 2, '#a87a28'],
+      );
+    if (e.type === 'boss')
+      parts.push(
+        [-10, -16, 20, 4, '#483b34'],
+        [-6, -20, 12, 4, '#6d5040'],
+        [-12, -9, 7, 6, '#5b4a40'],
+        [5, -9, 7, 6, '#4a3b33'],
+        [-10, 5, 20, 3, '#2b211c'],
+        [-2, 5, 4, 3, '#d9a441'],
+      );
+    return parts;
+  }
+  function drawEnemy(e) {
+    const s = enemyScale(e),
+      colors = enemyLook(e),
+      reaching = REACHING.includes(e.type) && player && !(e.lunge > 0),
+      angle = reaching ? Math.atan2(player.y - e.y, player.x - e.x) : 0,
+      arms = () => {
+        for (const side of [-1, 1]) {
+          ctx.save();
+          ctx.translate(side * 9, -3);
+          ctx.rotate(angle - side * 0.1 + Math.sin(e.step + side) * 0.16);
+          drawParts([
+            [-2, -2.5, 10, 5, side < 0 ? colors.cloth : shade(colors.cloth, -0.25)],
+            [8, -2, 5, 4, colors.skin],
+            [13, -2, 2, 1.5, colors.skin],
+            [13, 0.5, 2, 1.5, colors.skin],
+          ]);
+          ctx.restore();
+        }
+      };
+    drawShadow(e.x, e.y + 14 * s, 13 * s);
+    posed(e, () => {
+      const behind = Math.sin(angle) < 0;
+      if (reaching && behind) arms();
+      drawParts(enemyParts(e, colors, reaching));
+      if (reaching && !behind) arms();
+    });
+  }
+  // Falls away from the shot, slides a little, then bleeds out.
+  function drawCorpse(c) {
+    const fall = Math.min(1, c.age / 0.38),
+      ease = 1 - (1 - fall) ** 2,
+      x = c.x + Math.cos(c.angle) * c.slide * ease,
+      y = c.y + Math.sin(c.angle) * c.slide * ease,
+      s = enemyScale(c),
+      e = { id: c.id, type: c.type, x, y, step: 1, hit: 0 },
+      side = Math.cos(c.angle) < 0 ? -1 : 1,
+      pool = clamp((c.age - 0.3) / 2.5, 0, 1);
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (CORPSE_TIME - c.age) / 2);
+    ctx.fillStyle = '#3f0d0ab0';
+    ctx.beginPath();
+    ctx.ellipse(x + side * 6 * s, y + 9 * s, 17 * s * pool, 9 * s * pool, 0, 0, 7);
+    ctx.fill();
+    ctx.translate(snap(x), snap(y + 7 * ease * s));
+    ctx.rotate(side * ease * (1.35 + scatter(c.id + 0.9) * 0.4));
+    ctx.scale(s, s);
+    drawParts(enemyParts(e, enemyLook(e), false));
+    ctx.restore();
   }
   // The parts of an enemy that shine through the dark.
   function drawEnemyGlow(e) {
@@ -816,19 +1121,30 @@
     rect(x - 1, y - 1, width + 2, 6, '#0a0e0c');
     rect(x, y, width * Math.max(0, e.hp / e.max), 4, boss ? '#e57c58' : '#bdc884');
   }
-  function drawWeapon(p) {
+  function drawWeapon(p, uniform) {
     const swing = p.weapon === 2 && p.swing > 0 ? 1.1 - (p.swing / SWING_TIME) * 2.2 : 0,
-      kick = p.flash > 0 ? -4 : 0;
+      kick = p.flash > 0 ? -4 : 0,
+      sleeve = shade(uniform.body, -0.12),
+      skin = '#d7ad82';
     ctx.save();
     ctx.rotate(p.angle + swing);
+    // Both arms hold the weapon.
+    drawParts([
+      [-2 + kick / 2, -7, 9, 4, sleeve],
+      [-2 + kick / 2, 3, 9, 4, sleeve],
+      [6 + kick / 2, -5, 4, 4, skin],
+      [6 + kick / 2, 1, 4, 4, skin],
+    ]);
     if (p.weapon === 0)
       drawParts([
         [6 + kick, -3, 15, 5, '#4a5358'],
+        [6 + kick, -3, 15, 1.5, '#74818a'],
         [18 + kick, -2, 4, 3, '#9da999'],
       ]);
     else if (p.weapon === 1)
       drawParts([
         [4 + kick, -4, 20, 7, '#3b4347'],
+        [4 + kick, -4, 20, 2, '#5e6a70'],
         [11 + kick, 3, 4, 7, '#2b3235'],
         [22 + kick, -2, 6, 3, '#9da999'],
       ]);
@@ -836,6 +1152,8 @@
       drawParts([
         [6, -2, 10, 4, '#8a653c'],
         [16, -4, 17, 7, '#d6b17b'],
+        [16, -4, 17, 2, '#ecd0a0'],
+        [27, -3, 5, 4, '#7a2a22'],
       ]);
     ctx.restore();
   }
@@ -844,31 +1162,48 @@
     const swing = p.moving ? Math.sin(p.step) : 0,
       stride = Math.round(swing * 4),
       look = Math.round(Math.cos(p.angle) * 2),
-      hurt = p.inv > 0 && Math.floor(last / 60) % 2;
+      hurt = p.inv > 0 && Math.floor(last / 60) % 2,
+      body = hurt ? '#ead6a2' : uniform.body;
     drawShadow(p.x, p.y + 15, 13);
     ctx.save();
-    ctx.translate(Math.round(p.x), Math.round(p.y - Math.abs(swing) * 1.5));
+    ctx.translate(snap(p.x), snap(p.y - Math.abs(swing) * 1.5));
     if (p.down) {
       ctx.rotate(Math.PI / 2);
       ctx.globalAlpha = 0.75;
     }
     const aimingUp = Math.sin(p.angle) < 0;
-    if (aimingUp && !p.down) drawWeapon(p);
+    if (aimingUp && !p.down) drawWeapon(p, uniform);
     drawParts([
       [-7, 11, 6, 6 + Math.min(0, stride), '#1f2f38'],
-      [1, 11, 6, 6 - Math.max(0, stride), '#1f2f38'],
-      [-9, -7, 18, 18, hurt ? '#ead6a2' : uniform.body],
-      [-9, 7, 18, 3, '#22333b'],
-      [-12, -4 + stride / 2, 4, 11, '#d7ad82'],
-      [8, -4 - stride / 2, 4, 11, '#d7ad82'],
+      [1, 11, 6, 6 - Math.max(0, stride), '#17242b'],
+      [-9, -7, 18, 18, body],
+      [-9, -7, 3, 18, shade(body, 0.18)],
+      [6, -7, 3, 18, shade(body, -0.3)],
+      // Vest with pouches, belt and badge.
+      [-6, -3, 12, 10, '#25323a'],
+      [-6, -3, 12, 2, '#3b4c56'],
+      [-5, 3, 4, 3, '#1a242a'],
+      [1, 3, 4, 3, '#1a242a'],
+      [-9, 7, 18, 3, '#1b272d'],
+      [-1, 7, 3, 3, '#c9a24c'],
+      [3, -2, 2, 2, '#f0cf6f'],
+      ...(p.down
+        ? [
+            [-12, -4, 4, 11, '#d7ad82'],
+            [8, -4, 4, 11, '#d7ad82'],
+          ]
+        : []),
       [-7, -12, 14, 11, '#dcba8d'],
+      [4, -12, 3, 11, '#b8946b'],
+      [-7, -3, 14, 2, '#b8946b'],
       [-9, -14, 18, 5, uniform.brim],
       [-6, -18, 12, 4, uniform.cap],
+      [-6, -18, 12, 1.5, shade(uniform.cap, 0.3)],
       [-2 + look, -14, 4, 4, '#f0cf6f'],
       [-4 + look, -8, 2, 3, '#2a221c'],
       [3 + look, -8, 2, 3, '#2a221c'],
     ]);
-    if (!aimingUp && !p.down) drawWeapon(p);
+    if (!aimingUp && !p.down) drawWeapon(p, uniform);
     ctx.restore();
   }
   // Names, health and the revive ring of a team. Solo play needs none of this.
@@ -942,6 +1277,11 @@
     drawParts([
       [-14, -14, 28, 28, t.hostile ? '#3a1a17' : '#2c3a36'],
       [-10, -10, 20, 20, body],
+      [-14, -14, 28, 2, t.hostile ? '#6b322c' : '#4d5f59'],
+      [-14, 10, 28, 4, t.hostile ? '#25100e' : '#1c2623'],
+      [-10, -10, 20, 3, shade(body, 0.25)],
+      [-10, 6, 20, 4, shade(body, -0.3)],
+      ...[-13, 11].flatMap((x) => [-11, 8].map((y) => [x, y, 2, 2, '#7d8c86'])),
     ]);
     if (t.type === 4) {
       drawParts([
@@ -974,7 +1314,7 @@
       side = Math.cos(b.angle) < 0 ? -1 : 1;
     drawShadow(b.x, b.y + 10, 12);
     ctx.save();
-    ctx.translate(Math.round(b.x), Math.round(b.y));
+    ctx.translate(snap(b.x), snap(b.y));
     drawParts([
       [-10, 5, 20, 6, '#2b3235'],
       [-8 + tread * 2, 7, 3, 2, '#77837c'],
@@ -1079,6 +1419,10 @@
     CONE_RANGE = 430,
     glowSprites = {};
   let lightLayer = null,
+    // One light with its shadows, and all of those together.
+    beamLayer = null,
+    beamSum = null,
+    flashSum = null,
     coneSprite = null,
     vignette = null,
     redEdge = null;
@@ -1102,7 +1446,11 @@
     ctx.restore();
   }
   function buildLightSprites() {
-    lightLayer = newCanvas(W * LIGHT_SCALE, H * LIGHT_SCALE);
+    [lightLayer, beamLayer, beamSum, flashSum] = Array.from({ length: 4 }, () => {
+      const layer = newCanvas(W * LIGHT_SCALE, H * LIGHT_SCALE);
+      layer.getContext('2d').scale(LIGHT_SCALE, LIGHT_SCALE);
+      return layer;
+    });
     // Stacked wedges, each a little wider, give the flashlight beam soft sides.
     coneSprite = newCanvas(CONE_RANGE, CONE_RANGE);
     let g = coneSprite.getContext('2d');
@@ -1141,7 +1489,10 @@
     const { lamps, palette } = sim.currentMap();
     const lit = lampPower();
     lamps.forEach(([x, y], i) => {
-      const flicker = lit * 0.92 + Math.sin(last / 90 + i * 5) * 0.03 + Math.sin(last / 730 + i * 2) * 0.05;
+      let flicker = lit * 0.92 + Math.sin(last / 90 + i * 5) * 0.03 + Math.sin(last / 730 + i * 2) * 0.05;
+      // One lamp on every floor has a bad cable. It dims slowly enough not to be a strobe.
+      if (i === floor % lamps.length && Math.sin(last / 1900) + Math.sin(last / 830) > 1)
+        flicker *= 0.6 + Math.sin(last / 170) * 0.35;
       add(x, y, 185, palette.lamp, 0.8 * flicker, 0.17 * flicker);
     });
     for (const p of players) {
@@ -1152,7 +1503,7 @@
         add(
           p.x + Math.cos(p.angle) * 26,
           p.y + Math.sin(p.angle) * 26,
-          120,
+          detail ? 75 : 120,
           '#ffc46b',
           0.6 * strength,
           0.32 * strength,
@@ -1179,7 +1530,7 @@
       if (b.friendly) add(b.x, b.y, 24, b.color, 0.4, 0.3);
       else add(b.x, b.y, 42, b.color, 0.65, 0.4);
     for (const p of particles) {
-      if (p.ring) add(p.x, p.y, 210, '#ff9447', p.life / 0.25, (0.6 * p.life) / 0.25);
+      if (p.ring) add(p.x, p.y, detail ? 120 : 210, '#ff9447', p.life / 0.25, (0.6 * p.life) / 0.25);
       if (p.beam) {
         add(p.tx, p.ty, 75, p.color, 0.7, 0.4);
         add((p.x + p.tx) / 2, (p.y + p.ty) / 2, 90, p.color, 0.4, 0.2);
@@ -1192,33 +1543,122 @@
     }
     return lights;
   }
-  // The flashlight stops at walls, so zombies can hide behind them.
-  function clipToSight(g, p) {
+  // Everything the light reaches from one spot. It stops at walls, so zombies can hide behind them.
+  function clipToSight(g, x, y, range, from, to, steps) {
     g.beginPath();
-    g.moveTo(p.x, p.y);
-    for (let i = 0; i <= 60; i++) {
-      const a = p.angle - 0.5 + i / 60,
+    g.moveTo(x, y);
+    for (let i = 0; i <= steps; i++) {
+      const a = from + ((to - from) * i) / steps,
         dx = Math.cos(a),
         dy = Math.sin(a),
-        reach = Math.min(CONE_RANGE, sim.rayToWall(p.x, p.y, dx, dy) + 14);
-      g.lineTo(p.x + dx * reach, p.y + dy * reach);
+        reach = Math.min(range, sim.rayToWall(x, y, dx, dy) + 14);
+      g.lineTo(x + dx * reach, y + dy * reach);
     }
     g.clip();
   }
-  function drawCone(g, p, alpha) {
+  // Rubs out the light behind each body. Two sizes on top of each other give a soft edge.
+  function cutShadows(g, x, y, range, casters, self) {
+    g.globalCompositeOperation = 'destination-out';
+    g.fillStyle = '#000000';
+    for (const o of casters) {
+      if (o.of === self) continue;
+      const dx = o.x - x,
+        dy = o.y - y,
+        d = Math.hypot(dx, dy);
+      if (d < o.r + 8 || d > range) continue;
+      const ux = dx / d,
+        uy = dy / d,
+        near = d + o.r * 0.5,
+        far = Math.min(range * 1.05, near + 70 + d * 0.9);
+      for (const [size, alpha] of [
+        [0.95, 0.3],
+        [0.6, 0.45],
+      ]) {
+        const a = o.r * size,
+          b = (a * far) / d;
+        g.globalAlpha = alpha;
+        g.beginPath();
+        g.moveTo(x + ux * near - uy * a, y + uy * near + ux * a);
+        g.lineTo(x + ux * far - uy * b, y + uy * far + ux * b);
+        g.lineTo(x + ux * far + uy * b, y + uy * far - ux * b);
+        g.lineTo(x + ux * near + uy * a, y + uy * near - ux * a);
+        g.fill();
+      }
+    }
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+  }
+  // Draws one light with its shadows on its own layer, then adds it to sum.
+  function castLight(sum, x, y, range, from, to, steps, casters, self, draw) {
+    const g = beamLayer.getContext('2d');
+    g.clearRect(0, 0, W, H);
     g.save();
-    clipToSight(g, p);
-    g.globalAlpha = alpha;
-    g.translate(p.x, p.y);
-    g.rotate(p.angle);
-    g.drawImage(coneSprite, 0, -CONE_RANGE / 2);
+    clipToSight(g, x, y, range, from, to, steps);
+    draw(g);
+    if (detail) cutShadows(g, x, y, range, casters, self);
     g.restore();
+    const s = sum.getContext('2d');
+    s.globalCompositeOperation = 'lighter';
+    s.drawImage(beamLayer, 0, 0, W, H);
+  }
+  function castBeams(awake, casters) {
+    beamSum.getContext('2d').clearRect(0, 0, W, H);
+    for (const p of awake)
+      castLight(beamSum, p.x, p.y, CONE_RANGE, p.angle - 0.5, p.angle + 0.5, 60, casters, p, (g) => {
+        g.translate(p.x, p.y);
+        g.rotate(p.angle);
+        g.drawImage(coneSprite, 0, -CONE_RANGE / 2);
+        g.rotate(-p.angle);
+        g.translate(-p.x, -p.y);
+      });
+  }
+  // Gunshots and explosions throw long shadows for a moment. Returns whether there were any.
+  function castFlashes(awake, casters) {
+    if (!detail) return false;
+    const flashes = particles
+      .filter((p) => p.ring && p.color === '#ffbe78')
+      .slice(-2)
+      .map((p) => ({
+        x: p.x,
+        y: p.y,
+        r: 330,
+        color: '#ff9447',
+        power: clamp(p.life / 0.25, 0, 1),
+        self: null,
+      }));
+    for (const p of awake)
+      if (p.flash > 0 && p.weapon < 2)
+        flashes.push({
+          x: p.x + Math.cos(p.angle) * 22,
+          y: p.y + Math.sin(p.angle) * 22,
+          r: 210,
+          color: '#ffc46b',
+          power: p.weapon === 1 ? 0.3 : 0.7,
+          self: p,
+        });
+    if (!flashes.length) return false;
+    flashSum.getContext('2d').clearRect(0, 0, W, H);
+    for (const f of flashes)
+      castLight(flashSum, f.x, f.y, f.r, 0, Math.PI * 2, 90, casters, f.self, (g) => {
+        g.globalAlpha = f.power;
+        g.drawImage(glowSprite(f.color), f.x - f.r, f.y - f.r, f.r * 2, f.r * 2);
+        g.globalAlpha = 1;
+      });
+    return true;
   }
   function drawLighting() {
     if (!lightLayer) buildLightSprites();
     const lights = collectLights(),
+      awake = players.filter((p) => !p.down && !p.gone),
+      casters = [
+        ...enemies.filter((e) => !gone.has(e.id)).map((e) => ({ x: e.x, y: e.y + 4, r: e.r, of: e })),
+        ...towers.map((t) => ({ x: t.x, y: t.y, r: 14, of: t })),
+        ...awake.map((p) => ({ x: p.x, y: p.y + 4, r: 11, of: p })),
+        ...bots.filter((b) => b.inside).map((b) => ({ x: b.x, y: b.y, r: 9, of: b })),
+      ],
       g = lightLayer.getContext('2d');
-    g.setTransform(LIGHT_SCALE, 0, 0, LIGHT_SCALE, 0, 0);
+    castBeams(awake, casters);
+    const flashed = castFlashes(awake, casters);
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 1;
     g.clearRect(0, 0, W, H);
@@ -1232,15 +1672,49 @@
       g.globalAlpha = clamp(l.power, 0, 1);
       g.drawImage(glowSprite('#ffffff'), l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
     }
-    const awake = players.filter((p) => !p.down && !p.gone);
-    for (const p of awake) drawCone(g, p, 0.95);
+    g.globalAlpha = 0.95;
+    g.drawImage(beamSum, 0, 0, W, H);
+    if (flashed) g.drawImage(flashSum, 0, 0, W, H);
     ctx.drawImage(lightLayer, 0, 0, W, H);
     for (const l of lights) glow(l.x, l.y, l.r, l.color, l.tint);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    for (const p of awake) drawCone(ctx, p, 0.1);
+    ctx.globalAlpha = 0.13;
+    ctx.drawImage(beamSum, 0, 0, W, H);
+    ctx.globalAlpha = 0.4;
+    if (flashed) ctx.drawImage(flashSum, 0, 0, W, H);
     ctx.restore();
+    if (detail) drawReflections(lights);
+    effects.drawDust(ctx, (x, y) => {
+      let light = 0;
+      for (const p of awake) {
+        const d = Math.hypot(x - p.x, y - p.y),
+          off = angleGap(Math.atan2(y - p.y, x - p.x), p.angle);
+        if (d > 20 && d < CONE_RANGE && off < 0.4 && sim.pathClear(p, { x, y }))
+          light = Math.max(light, (1 - d / CONE_RANGE) * (1 - off / 0.4));
+      }
+      return light;
+    });
     ctx.drawImage(vignette, 0, 0);
+  }
+  // Lights smear out over wet spots.
+  function drawReflections(lights) {
+    for (const w of puddles()) {
+      const near = lights.filter((l) => l.r > 40 && Math.hypot(l.x - w.x, l.y - w.y) < l.r + w.r);
+      if (!near.length) continue;
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(w.x, w.y, w.r, w.r * 0.55, 0, 0, 7);
+      ctx.clip();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const l of near) {
+        const k = 1 - Math.hypot(l.x - w.x, l.y - w.y) / (l.r + w.r),
+          x = w.x + clamp((l.x - w.x) * 0.25, -w.r * 0.6, w.r * 0.6) + Math.sin(last / 500 + w.x) * 1.5;
+        ctx.globalAlpha = clamp(k * (0.25 + l.tint), 0, 0.6);
+        ctx.drawImage(glowSprite(l.color), x - 7, w.y - w.r * 0.8, 14, w.r * 1.6);
+      }
+      ctx.restore();
+    }
   }
   function drawParticle(p) {
     if (p.beam) {
@@ -1264,13 +1738,15 @@
       ctx.stroke();
     } else rect(p.x, p.y, p.size, p.size, p.color);
   }
-  function drawDanger() {
-    if (player.down) return;
-    if (player.reload > 0 && weapons[weapon].mag) {
+  function drawReload() {
+    if (!player.down && player.reload > 0 && weapons[weapon].mag) {
       const done = 1 - player.reload / sim.reloadTime(player);
       rect(player.x - 17, player.y - 31, 34, 6, '#0a0e0c');
       rect(player.x - 16, player.y - 30, 32 * clamp(done, 0, 1), 4, '#f5c27e');
     }
+  }
+  function drawDanger() {
+    if (player.down) return;
     const low = player.hp < player.max * 0.3,
       // Longer protection comes from a revive, not from a hit.
       hurt = player.inv > 1 ? 0 : clamp((player.inv - 0.4) * 2, 0, 0.5);
@@ -1282,19 +1758,61 @@
     const { streak, streakTimer } = player;
     if (streak < 2) return;
     const tier = sim.streakTier(player),
-      color = ['#d4d7c3', '#f2c66e', '#f5a04c', '#ef7440', '#ff4d38'][tier];
-    text(streak + ' KILL STREAK', 915, 92, 14, color, 'right');
-    if (tier) text('SCRAP +' + tier * 25 + '%  DAMAGE +' + tier * 10 + '%', 915, 122, 10, color, 'right');
-    rect(795, 99, 120, 5, '#0a0e0c');
+      color = ['#d4d7c3', '#f2c66e', '#f5a04c', '#ef7440', '#ff4d38'][tier],
+      // Phones have the scrap counter and menu button in this corner.
+      y = TOUCH ? 155 : 92;
+    text(streak + ' KILL STREAK', 915, y, 14, color, 'right');
+    if (tier) text('SCRAP +' + tier * 25 + '%  DAMAGE +' + tier * 10 + '%', 915, y + 30, 10, color, 'right');
+    rect(795, y + 7, 120, 5, '#0a0e0c');
     const width = 120 * clamp(streakTimer / STREAK_TIME, 0, 1);
-    rect(915 - width, 99, width, 5, color);
+    rect(915 - width, y + 7, width, 5, color);
+  }
+  // Phones zoom in on the player, and back out to show the whole room while building.
+  const camera = { x: W / 2, y: VIEW.y + VIEW.h / 2, zoom: 1, left: 0, top: VIEW.y };
+  function updateCamera(dt) {
+    if (!TOUCH || !player) return;
+    const ease = Math.min(1, dt * 7);
+    camera.x += (player.x - camera.x) * ease;
+    camera.y += (player.y - camera.y) * ease;
+    camera.zoom += ((buildOpen ? 1 : PHONE_ZOOM) - camera.zoom) * ease;
+    const w = W / camera.zoom,
+      h = VIEW.h / camera.zoom;
+    camera.left = clamp(camera.x - w / 2, 0, W - w);
+    camera.top = clamp(camera.y - h / 2, VIEW.y, VIEW.y + VIEW.h - h);
+  }
+  // Arrows along the edge point at what the zoomed view leaves out.
+  function drawArrows() {
+    const point = (o, size, color) => {
+      const x = (o.x - camera.left) * camera.zoom,
+        y = (o.y - camera.top) * camera.zoom + VIEW.y;
+      if (x > -10 && x < W + 10 && y > VIEW.y - 10 && y < VIEW.y + VIEW.h + 10) return;
+      ctx.save();
+      ctx.translate(clamp(x, 16, W - 16), clamp(y, VIEW.y + 16, VIEW.y + VIEW.h - 16));
+      ctx.rotate(Math.atan2(o.y - player.y, o.x - player.x));
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(size, 0);
+      ctx.lineTo(-size * 0.7, -size * 0.8);
+      ctx.lineTo(-size * 0.7, size * 0.8);
+      ctx.fill();
+      ctx.restore();
+    };
+    for (const e of enemies) point(e, e.type === 'boss' ? 16 : 9, '#ff5a3c');
+    for (const t of towers) if (t.hostile) point(t, 11, '#ff5a3c');
+    for (const p of players) if (p !== player && !p.gone) point(p, p.down ? 16 : 10, UNIFORMS[p.id].name);
+    if (power) for (const spot of POWER.spots) point(spot, 16, '#ffcf5c');
   }
   function render() {
-    ctx.setTransform(1, 0, 0, 1, 0, -VIEW.y);
+    pixel = sharpness * camera.zoom;
+    ctx.setTransform(sharpness, 0, 0, sharpness, 0, -VIEW.y * sharpness);
     ctx.clearRect(0, 0, W, H);
     ctx.save();
     if (shake > 0) ctx.translate(rand(-shake, shake), rand(-shake, shake));
+    ctx.translate(0, VIEW.y);
+    ctx.scale(camera.zoom, camera.zoom);
+    ctx.translate(-camera.left, -camera.top);
     drawFloor();
+    for (const c of corpses) drawCorpse(c);
     for (const p of pickups) {
       rect(p.x - 6, p.y - 6, 12, 12, '#0a0e0c');
       rect(p.x - 5, p.y - 5, 10, 10, '#b67e3e');
@@ -1304,12 +1822,15 @@
     for (const t of towers) drawTurret(t);
     // Lower on screen means closer to the viewer, so draw from top to bottom.
     const here = players.filter((p) => !p.gone),
-      figures = [...enemies, ...bots.filter((b) => b.inside), ...here];
+      standing = enemies.filter((e) => !gone.has(e.id)),
+      figures = [...standing, ...bots.filter((b) => b.inside), ...here];
     figures.sort((a, b) => a.y - b.y);
     for (const f of figures) here.includes(f) ? drawPlayer(f) : bots.includes(f) ? drawBot(f) : drawEnemy(f);
+    effects.drawDebris(ctx);
+    effects.drawSmoke(ctx);
     drawLighting();
-    for (const e of enemies) drawEnemyGlow(e);
-    for (const e of enemies) drawHealthBar(e);
+    for (const e of standing) drawEnemyGlow(e);
+    for (const e of standing) drawHealthBar(e);
     for (const t of towers) drawTurretStatus(t);
     for (const b of bots) if (b.inside) drawBotStatus(b);
     for (const shell of shells) drawShell(shell);
@@ -1330,11 +1851,13 @@
     for (const p of particles) drawParticle(p);
     drawSwitches();
     for (const p of here) drawPlayerStatus(p);
-    if (player) drawDanger();
+    if (player) drawReload();
     if (player) drawBuildHelp();
     ctx.restore();
     if (!player) return;
-    if (!TOUCH) drawBars();
+    drawDanger();
+    if (TOUCH) drawArrows();
+    else drawBars();
     drawStreak();
     drawTeam();
     if (messageTime > 0) {
@@ -1387,7 +1910,8 @@
       phase === 'bossfight'
         ? 'BOSS FIGHT'
         : phase === 'break' || phase === 'boss' || phase === 'setup'
-          ? (phase === 'boss' ? 'BOSS IN ' : phase === 'setup' ? 'BUILD TIME ' : 'NEXT WAVE IN ') + Math.ceil(phaseTimer)
+          ? (phase === 'boss' ? 'BOSS IN ' : phase === 'setup' ? 'BUILD TIME ' : 'NEXT WAVE IN ') +
+            Math.ceil(phaseTimer)
           : phase === 'transition'
             ? 'NEXT FLOOR IN ' + Math.ceil(phaseTimer)
             : 'WAVE ' + pad(wave) + ' / 03',
@@ -1535,10 +2059,32 @@
     if (net) net.command(...command);
     else sim.command(myId, ...command);
   }
+  // On phones the gun finds its own target. Dragging the right thumb picks the direction instead, and
+  // only the last bit is corrected.
+  const angleGap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  function phoneAim() {
+    const { dx, dy, fire, angle } = touch,
+      reach = weapons[weapon].speed ? AUTO_AIM.range : AUTO_AIM.batRange,
+      angleTo = (o) => Math.atan2(o.y - player.y, o.x - player.x),
+      targets = [...enemies, ...towers.filter((t) => t.hostile)].filter(
+        (o) => !o.dead && dist(o, player) < reach + (o.r || 0) && sim.pathClear(player, o),
+      );
+    let target = null,
+      lowest = fire ? AUTO_AIM.assist : Infinity;
+    for (const o of targets) {
+      const score = fire ? angleGap(angleTo(o), angle) : dist(o, player);
+      if (score < lowest) [target, lowest] = [o, score];
+    }
+    if (target) return { fire: true, angle: angleTo(target) };
+    return { fire, angle: fire ? angle : dx || dy ? Math.atan2(dy, dx) : player.angle };
+  }
   function readInput() {
     const typing = menu || state !== 'playing',
       key = (a, b) => (keys[a] || keys[b] ? 1 : 0);
-    if (touch) return { ...touch, fire: touch.fire && !build && !typing };
+    if (touch) {
+      if (typing || !player) return { dx: 0, dy: 0, angle: touch.angle, fire: false };
+      return { dx: touch.dx, dy: touch.dy, ...phoneAim() };
+    }
     return {
       dx: typing ? 0 : key('d', 'arrowright') - key('a', 'arrowleft'),
       dy: typing ? 0 : key('s', 'arrowdown') - key('w', 'arrowup'),
@@ -1595,6 +2141,7 @@
   }
   function loop(t) {
     const dt = Math.min((t - last) / 1000 || 0, 0.05);
+    watchSpeed(t - last);
     last = t;
     shake = Math.max(0, shake - dt * 20);
     if (net) updateCoop(dt);
@@ -1605,8 +2152,10 @@
       updateHints(dt);
       if (!player.down) updateAmbience(dt);
       updateParticles(dt);
+      updateFight(dt);
     }
     updateSound(dt);
+    updateCamera(dt);
     render();
     if (TOUCH) updateTouchBar();
     $('menu-leave').hidden = !(menu && inRoom);
@@ -1617,10 +2166,11 @@
   const chosenWeapon = () => Number(document.querySelector('.loadout input:checked')?.value) || 0;
   function clearScreen() {
     particles = [];
-    decals = [];
+    clearFight();
     hint = null;
     hintQueue = [];
     build = 0;
+    buildOpen = false;
     shake = freezeTime = slowTime = messageTime = 0;
     menu = false;
     ahead = null;
@@ -1754,10 +2304,47 @@
     if (!inRoom) startSolo();
     else if (lobby.host) net.start();
   }
+  // The rooms open right now, so nobody has to type a code.
+  let shownRooms = '';
+  function showRooms(list) {
+    const text = JSON.stringify(list);
+    if (text === shownRooms) return;
+    shownRooms = text;
+    $('lobby-rooms').replaceChildren(
+      ...list.map(({ code, host, players: count, started }) => {
+        const button = document.createElement('button');
+        button.className = 'quiet';
+        button.textContent = `${host}  /  ${code}  /  ${count} OF ${createSim.data.MAX_PLAYERS}${started ? '  /  PLAYING' : ''}`;
+        button.onclick = () => {
+          // A second tap must not join twice. The next refresh brings the list back if joining failed.
+          showRooms([]);
+          enterRoom((connection) => connection.join(code, me()));
+        };
+        return button;
+      }),
+    );
+    if (!list.length) $('lobby-rooms').textContent = 'NONE YET. CREATE ONE, OR WAIT HERE.';
+  }
+  const choosingRoom = () => !inRoom && !$('screen-lobby').hidden;
+  async function refreshRooms() {
+    if (!choosingRoom()) return;
+    try {
+      const list = await (await fetch('/api/rooms')).json();
+      if (choosingRoom()) showRooms(list);
+    } catch {
+      showRooms([]);
+    }
+  }
+  function openLobby() {
+    showScreen('lobby');
+    refreshRooms();
+  }
+  setInterval(refreshRooms, 2000);
+
   $('start').onclick = startSolo;
   $('restart').onclick = playAgain;
   $('leave').onclick = $('lobby-leave').onclick = $('menu-leave').onclick = leaveRoom;
-  $('together').onclick = () => showScreen('lobby');
+  $('together').onclick = openLobby;
   $('lobby-back').onclick = () => showScreen('title');
   $('lobby-create').onclick = () => enterRoom((connection) => connection.create(me()));
   $('lobby-enter').onclick = () =>
@@ -1771,6 +2358,11 @@
       x: ((clientX - r.left) * W) / r.width,
       y: ((clientY - r.top) * VIEW.h) / r.height + VIEW.y,
     };
+  }
+  // The same spot on the floor, wherever the camera is.
+  function toFloor(clientX, clientY) {
+    const { x, y } = toRoom(clientX, clientY);
+    return { x: camera.left + x / camera.zoom, y: camera.top + (y - VIEW.y) / camera.zoom };
   }
   const coords = (e) => Object.assign(mouse, toRoom(e.clientX, e.clientY));
   canvas.addEventListener('mousemove', (e) => {
@@ -1860,7 +2452,17 @@
   window.addEventListener('keyup', (e) => (keys[e.key.toLowerCase()] = false));
 
   // Phone buttons
-  let buildOpen = false;
+  let buildOpen = false,
+    lastBuilt = 1;
+  // The turret you tapped, or else the closest one you stand next to.
+  function chosenTurret() {
+    const tapped = turretAtCursor();
+    if (tapped) return { turret: tapped, tapped: true };
+    const near = towers.filter((t) => !t.hostile && dist(t, player) < 55);
+    // Damaged ones come first.
+    near.sort((a, b) => (a.hp >= a.max) - (b.hp >= b.max) || dist(a, player) - dist(b, player));
+    return near.length ? { turret: near[0], tapped: false } : null;
+  }
   function setText(id, value) {
     const element = $(id);
     if (element.textContent !== value) element.textContent = value;
@@ -1871,7 +2473,7 @@
     if (!playing) return;
     const waiting = phase !== 'wave' && phase !== 'bossfight',
       left = phase === 'wave' && waveTimer < Infinity ? '  ' + Math.max(0, Math.ceil(waveTimer)) + 's' : '',
-      selected = !build && turretAtCursor();
+      choice = buildOpen ? null : chosenTurret();
     setText('t-health', Math.max(0, Math.ceil(player.hp)) + ' / ' + player.max);
     $('t-health').style.setProperty('--full', clamp(player.hp / player.max, 0, 1) * 100 + '%');
     setText(
@@ -1901,8 +2503,10 @@
         button.classList.toggle('chosen', build === type);
         button.classList.toggle('poor', full || scrap < price);
       }
-    $('t-turret').hidden = !selected;
-    if (!selected) return;
+    $('t-turret').hidden = !choice;
+    if (!choice) return;
+    const selected = choice.turret;
+    $('t-sell').hidden = !choice.tapped;
     const fix =
       selected.hp < selected.max
         ? 'FIX ◆' + sim.repairCost(selected)
@@ -1914,20 +2518,26 @@
   }
   function setUpTouch() {
     document.body.classList.add('touch');
-    canvas.height = VIEW.h;
     mouse.x = mouse.y = -99;
     let from = null;
     touch = createTouch({
       area: $('touch-area'),
       isBuilding: () => Boolean(build) && state === 'playing',
       onTap(x, y) {
-        const spot = toRoom(x, y);
-        if (state === 'perk') send('perk', perkAt(spot.x, spot.y));
+        const { x: cardX, y: cardY } = toRoom(x, y);
+        if (state === 'perk') send('perk', perkAt(cardX, cardY));
         else if (state === 'paused' || menu) toggleMenu();
-        else Object.assign(mouse, spot);
+        else {
+          // A fingertip is bigger than a turret, so the closest one counts.
+          const spot = toFloor(x, y),
+            [closest] = towers
+              .filter((t) => !t.hostile && dist(t, spot) < 34)
+              .sort((a, b) => dist(a, spot) - dist(b, spot));
+          Object.assign(mouse, { x: closest?.x ?? -99, y: closest?.y ?? -99 });
+        }
       },
       onBuild(x, y, first) {
-        const spot = toRoom(x, y);
+        const spot = toFloor(x, y);
         if (first) send('build', build, spot.x, spot.y);
         else buildAlong(from, spot);
         from = spot;
@@ -1948,20 +2558,29 @@
     press('t-gun', () => send('upgrade'));
     press('t-skip', () => send('skip'));
     press('t-menu', toggleMenu);
-    press('t-fix', () => send('improve', mouse.x, mouse.y));
+    press('t-fix', () => {
+      const turret = chosenTurret()?.turret;
+      if (turret) send('improve', turret.x, turret.y);
+    });
     press('t-sell', () => send('sell', mouse.x, mouse.y));
     press('t-build', () => {
       buildOpen = !buildOpen;
-      build = 0;
+      // Start with the last used turret, so the first tap on the floor already builds.
+      build = buildOpen ? lastBuilt : 0;
       mouse.x = mouse.y = -99;
     });
     press('t-tools', (e) => {
       const type = Number(e.target.dataset.tool);
       if (type === 6) send('hire');
-      else if (type) pickTurret(type);
+      else if (type && type !== build) {
+        pickTurret(type);
+        if (build) lastBuilt = build;
+      }
     });
   }
   if (TOUCH) setUpTouch();
+  fitCanvas();
+  window.addEventListener('resize', fitCanvas);
 
   if (best) $('best').textContent = bestText();
   try {
@@ -1981,7 +2600,7 @@
       sim = createSim();
       if (!code) return;
       $('room-code').value = code;
-      showScreen('lobby');
+      openLobby();
     })
     .catch(() => {});
   drawFloor();
