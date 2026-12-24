@@ -129,6 +129,7 @@
     exploder: { hp: 38, speed: 76, damage: 24, r: 15, scrap: 6, color: '#b0673f' },
     brute: { hp: 120, speed: 50, damage: 24, r: 18, scrap: 12, color: '#6d7f8c' },
     boss: { hp: 700, speed: 50, damage: 22, r: 28, scrap: 90, color: '#9c745a' },
+    grabber: { hp: 70, speed: 64, damage: 6, r: 15, scrap: 12, color: '#3f8f8a' },
   };
   const perks = [
     { id: 'pierce', name: 'PIERCING ROUNDS', text: ['Your bullets pass', 'through 1 more zombie'], max: 3 },
@@ -258,7 +259,20 @@
     PERK_LOCK = 0.6,
     PERK_LIMIT = 15,
     MAX_PLAYERS = 4,
-    REVIVE = { reach: 42, time: 3 };
+    REVIVE = { reach: 42, time: 3 },
+    // Co-op only. A grabber pins one player until a teammate hits it.
+    GRAB = { time: 7, rest: 3 },
+    // Co-op only. Two players must stand on both switches at once to end a blackout early.
+    POWER = {
+      spots: [
+        { x: 62, y: 310 },
+        { x: 898, y: 310 },
+      ],
+      reach: 36,
+      time: 1.5,
+      blackout: 25,
+      reward: 40,
+    };
   const rand = (a, b) => a + Math.random() * (b - a),
     clamp = (n, a, b) => Math.max(a, Math.min(b, n)),
     dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y),
@@ -295,7 +309,9 @@
       raged = false,
       blackoutIn = Infinity,
       blackoutTime = 0,
-      perkOpenedAt = 0;
+      perkOpenedAt = 0,
+      // While the switches are in use: which ones are held, and for how long both have been.
+      power = null;
 
     // Players
     function addPlayer({ id, name = '', weapon = 0 }) {
@@ -327,6 +343,7 @@
         streakTimer: 0,
         nearDeathCooldown: 0,
         down: false,
+        held: false,
         revive: 0,
         choices: [],
         perks: Object.fromEntries(perks.map((perk) => [perk.id, 0])),
@@ -438,6 +455,7 @@
       kills = 0;
       timer = 0;
       blackoutTime = 0;
+      power = null;
       fields.small = fields.boss = fields.turrets = null;
       for (const p of players) resetPlayer(p);
       state = 'playing';
@@ -564,6 +582,8 @@
       for (const t of towers) if (!t.hostile) team.scrap += sellValue(t);
       towers = [];
       shells = [];
+      blackoutTime = 0;
+      power = null;
       const pool = [...MUTATIONS],
         count = Math.min(3, Math.floor((floor - 1) / 3));
       mutations = Array.from({ length: count }, () => pool.splice(Math.floor(rand(0, pool.length)), 1)[0]);
@@ -668,7 +688,11 @@
     function updateBlackout(dt) {
       if (blackoutTime > 0) {
         blackoutTime -= dt;
-        if (blackoutTime <= 0) play('powerUp');
+        if (power) updatePower(dt);
+        if (blackoutTime <= 0) {
+          power = null;
+          play('powerUp');
+        }
         return;
       }
       if (phase !== 'wave') return;
@@ -677,7 +701,12 @@
         blackoutIn = Infinity;
         blackoutTime = 8;
         play('powerDown');
-        announce('BLACKOUT', 2);
+        if (coop && standing().length > 1) {
+          blackoutTime = POWER.blackout;
+          power = { held: [false, false], progress: 0 };
+          announce('BLACKOUT  /  HOLD BOTH SWITCHES', 4);
+          showHint('power');
+        } else announce('BLACKOUT', 2);
       }
     }
     function streakTier(p) {
@@ -822,6 +851,10 @@
       const direct = Math.atan2(goal.y - e.y, goal.x - e.x);
       if (pathClear(e, goal, wallRadius(e) - 1)) return direct;
       if (!field) return direct;
+      const toWay = () => Math.atan2(e.way.y - e.y, e.way.x - e.x);
+      // Finish the step it started. Choosing again every frame made zombies dither between two equal routes.
+      if (e.way?.goal === goal && clock < e.way.until && dist(e, e.way) > 4 && pathClear(e, e.way))
+        return toWay();
       const { c, r } = cellOf(e);
       let best = Infinity,
         target = null;
@@ -835,7 +868,9 @@
             target = p;
           }
         }
-      return target ? Math.atan2(target.y - e.y, target.x - e.x) : direct;
+      if (!target) return direct;
+      e.way = { ...target, goal, until: clock + 1 };
+      return toWay();
     }
     function ventState(i) {
       const t = (timer + i * 1.5) % VENT.cycle;
@@ -886,7 +921,7 @@
       }
     }
     function dash() {
-      if (player.dashCooldown > 0) return;
+      if (player.dashCooldown > 0 || player.held) return;
       const { dx, dy } = moveInput();
       player.dashAngle = dx || dy ? Math.atan2(dy, dx) : player.angle;
       player.dash = DASH.time;
@@ -899,6 +934,11 @@
       return DASH.cooldown * Math.pow(0.75, p.perks.dash);
     }
     function movePlayer(dt) {
+      if (player.held) {
+        player.dash = 0;
+        player.moving = false;
+        return;
+      }
       player.dash -= dt;
       player.dashCooldown -= dt;
       const { dx, dy } = moveInput(),
@@ -976,6 +1016,7 @@
           // The more turrets you own, the more turret breakers show up.
           brute: n >= 3 ? Math.min(0.25, 0.05 + towers.length * 0.012) + (mutated('siege') ? 0.12 : 0) : 0,
           exploder: (n >= 4 ? 0.12 : 0) + (mutated('volatile') ? 0.15 : 0),
+          grabber: coop && n >= 4 && crowd() > 1 ? 0.07 : 0,
           spitter: n >= 5 ? 0.11 : 0,
           sprinter: n >= 2 ? Math.min(0.28, 0.12 + n * 0.015) : 0,
           fast: n >= 1 ? Math.min(0.3, 0.2 + floor * 0.04) : 0,
@@ -1107,6 +1148,11 @@
       if (e.dead) return;
       // Bosses barely flinch, otherwise rapid fire pins them in place.
       const knockback = e.type === 'boss' ? Math.min(push, 0.5) : push;
+      if (e.hold && by && by !== e.hold) {
+        announce(by.name + ' FREED ' + e.hold.name, 2);
+        play('perk');
+        letGo(e);
+      }
       e.hp -= n;
       e.hit = 0.12;
       e.x += Math.cos(a) * knockback;
@@ -1214,6 +1260,40 @@
       }
       hunt(e, d, dt);
     }
+    function moveGrabber(e, d, dt) {
+      if (e.hold) {
+        e.holdTime -= dt;
+        // With nobody left to help, holding on would only be unfair.
+        const over = e.holdTime <= 0 || e.hold.down || e.hold.gone || standing().length < 2;
+        if (over || dist(e, e.hold) > 70) letGo(e);
+        return;
+      }
+      const free = !player.held && player.inv <= 0 && player.dash <= 0;
+      if (d < e.r + 16 && e.special <= 0 && free && standing().length > 1) {
+        e.hold = player;
+        e.holdTime = GRAB.time;
+        player.held = true;
+        play('capture');
+        announce(player.name + ' IS GRABBED  /  SHOOT IT OFF', 2.5);
+      } else hunt(e, d, dt);
+    }
+    function letGo(e) {
+      e.hold = null;
+      e.special = GRAB.rest;
+    }
+    function updatePower(dt) {
+      const awake = standing();
+      // One player alone cannot reach both, so the lights then come back on their own.
+      if (awake.length < 2) blackoutTime = Math.min(blackoutTime, 8);
+      power.held = POWER.spots.map((spot) => awake.some((p) => dist(p, spot) < POWER.reach));
+      power.progress = clamp(power.progress + (power.held.every(Boolean) ? dt : -dt), 0, POWER.time);
+      if (power.progress < POWER.time) return;
+      power = null;
+      blackoutTime = Math.min(blackoutTime, 0.5);
+      team.scrap += POWER.reward;
+      announce('POWER RESTORED  /  +' + POWER.reward + ' SCRAP', 3);
+      play('clear');
+    }
     // Each map's boss has its own attack: a charge, a ring of acid, or raising the dead.
     function moveBoss(e, a, d, dt) {
       const theme = currentMap().theme;
@@ -1268,7 +1348,7 @@
     }
     // The turret an enemy goes for, if any. Brutes want turrets; others only attack what is close.
     function turretTarget(e) {
-      if (e.type === 'spitter' || e.lunge > 0 || e.windup > 0 || e.fuse > 0) return null;
+      if (e.type === 'spitter' || e.hold || e.lunge > 0 || e.windup > 0 || e.fuse > 0) return null;
       const brute = e.type === 'brute';
       let target = null,
         reach = brute ? Infinity : Math.min(105, dist(e, player));
@@ -1300,6 +1380,7 @@
       else if (e.type === 'fast') moveRunner(e, a, d, dt);
       else if (e.type === 'spitter') moveSpitter(e, a, d, dt);
       else if (e.type === 'exploder') moveExploder(e, a, d, dt);
+      else if (e.type === 'grabber') moveGrabber(e, d, dt);
       else hunt(e, d, dt);
     }
     function separateEnemies() {
@@ -1782,7 +1863,7 @@
       updateReload(dt);
       movePlayer(dt);
       p.angle = p.input.angle;
-      if (p.input.fire && p.fire <= 0) fire();
+      if (p.input.fire && p.fire <= 0 && !p.held) fire();
     }
     function update(dt) {
       clock += dt;
@@ -1790,6 +1871,7 @@
         for (const p of players) if (p.choices.length) choosePerk(p, 0);
       if (state !== 'playing' || !standing().length) return;
       timer += dt;
+      for (const p of players) p.held = enemies.some((e) => !e.dead && e.hold === p);
       for (const p of standing()) updatePlayer(p, dt);
       updateRevives(dt);
       updateWave(dt);
@@ -1896,6 +1978,7 @@
         blackoutTime: round(blackoutTime),
         perkTime: finite(perkTimeLeft()),
         mutations: mutations.map((m) => m.id),
+        power: power && { held: power.held, progress: round(power.progress) },
         players: players.map(({ input, startWeapon, ...p }) => {
           for (const key in p) if (typeof p[key] === 'number') p[key] = Math.round(p[key] * 100) / 100;
           return p;
@@ -1913,7 +1996,8 @@
             (e.fuse > 0 ? 4 : 0) +
             (e.lunge > 0 ? 8 : 0) +
             (e.chill > 0 ? 16 : 0) +
-            (e.rage ? 32 : 0),
+            (e.rage ? 32 : 0) +
+            (e.hold ? 64 : 0),
         ]),
         bullets: bullets.map((b) => [
           b.id,
@@ -1959,7 +2043,7 @@
     }
     // The reverse of snapshot(). A device in a co-op game loads these instead of calling update().
     function load(s) {
-      ({ state, floor, wave, kills, phase, timer, phaseTimer, blackoutTime, players } = s);
+      ({ state, floor, wave, kills, phase, timer, phaseTimer, blackoutTime, players, power } = s);
       clock = s.time / 1000;
       team = { scrap: s.scrap };
       waveTimer = infinite(s.waveTimer);
@@ -1981,6 +2065,7 @@
         lunge: flags & 8,
         chill: flags & 16,
         rage: Boolean(flags & 32),
+        hold: Boolean(flags & 64),
       }));
       bullets = s.bullets.map(([id, x, y, vx, vy, color, edge]) => ({
         id,
@@ -2065,6 +2150,7 @@
         waveTimer,
         blackoutIn,
         blackoutTime,
+        power,
         perkTime: perkTimeLeft(),
       }),
       currentMap,
@@ -2112,6 +2198,7 @@
     STREAK_TIME,
     MAX_PLAYERS,
     REVIVE,
+    POWER,
   };
   if (typeof module === 'undefined') window.createSim = createSim;
   else module.exports = createSim;

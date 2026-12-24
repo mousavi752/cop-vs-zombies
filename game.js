@@ -24,6 +24,7 @@
     SWING_TIME,
     STREAK_TIME,
     REVIVE,
+    POWER,
   } = createSim.data;
   const TOUCH = matchMedia('(pointer: coarse)').matches || /[?&]touch\b/.test(location.search);
   // Phones show only the room itself. The bars above and below it become real buttons.
@@ -64,6 +65,7 @@
     waveTimer = 0,
     blackoutIn = Infinity,
     blackoutTime = 0,
+    power = null,
     perkTime = Infinity,
     weapon = 0,
     weaponLevels = [1, 1, 1],
@@ -102,6 +104,8 @@
       brute: { text: 'BIG ONES WITH YELLOW HELMETS BREAK YOUR TURRETS' },
       exploder: { text: 'GLOWING ONES EXPLODE  ·  SHOOT THEM FROM FAR AWAY' },
       spitter: { text: 'PURPLE ONES SPIT ACID  ·  KEEP MOVING' },
+      grabber: { text: 'TEAL ONES GRAB YOU  ·  ONLY A TEAMMATE CAN SHOOT YOU FREE' },
+      power: { text: 'TWO PLAYERS: STAND ON THE LEFT AND RIGHT SWITCH TOGETHER' },
     };
   // What to say instead on a phone.
   const TOUCH_HINTS = {
@@ -770,6 +774,15 @@
       [3 + look, -9, 4, 3, '#4a1f1a'],
     ];
     if (e.type === 'exploder') parts.push([-12, -3, 24, 12, c]);
+    // Long arms, raised around whoever it holds.
+    if (e.type === 'grabber') {
+      const lift = e.hold ? -12 : 0;
+      parts.push([-18, -6 + lift, 6, 20, c], [12, -6 + lift, 6, 20, c]);
+      parts.push(
+        [-19, (e.hold ? -14 : 12) + lift / 3, 8, 5, skin],
+        [11, (e.hold ? -14 : 12) + lift / 3, 8, 5, skin],
+      );
+    }
     if (e.type === 'brute')
       parts.push([-13, -10, 26, 8, '#46545e'], [-9, -16, 18, 5, '#d9a441'], [-11, -12, 22, 2, '#d9a441']);
     if (e.type === 'boss') parts.push([-10, -16, 20, 4, '#483b34'], [-6, -20, 12, 4, '#6d5040']);
@@ -868,6 +881,8 @@
       rect(p.x - 15, p.y - 28, 30, 5, '#0a0e0c');
       rect(p.x - 14, p.y - 27, 28 * clamp(p.hp / p.max, 0, 1), 3, '#8fd18a');
     }
+    if (p.held)
+      text(p === player ? 'GRABBED' : 'SHOOT IT OFF', p.x, p.y + 38, 11 * VIEW.text, '#6ff0e4', 'center');
     if (!p.down) return;
     ctx.lineWidth = 4;
     ctx.strokeStyle = '#ff5a3c';
@@ -881,6 +896,28 @@
     ctx.beginPath();
     ctx.arc(p.x, p.y, REVIVE.reach, -Math.PI / 2, -Math.PI / 2 + (p.revive / REVIVE.time) * Math.PI * 2);
     ctx.stroke();
+  }
+  // The two power switches, shown only during a co-op blackout.
+  function drawSwitches() {
+    if (!power) return;
+    POWER.spots.forEach((spot, i) => {
+      const held = power.held[i],
+        color = held ? '#9fe08a' : '#ffcf5c';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = held ? 1 : 0.6 + Math.sin(last / 150) * 0.35;
+      ctx.beginPath();
+      ctx.arc(spot.x, spot.y, POWER.reach, 0, 7);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      rect(spot.x - 9, spot.y - 13, 18, 26, '#0a0e0c');
+      rect(spot.x - 7, spot.y - 11, 14, 22, '#39463a');
+      rect(spot.x - 3, spot.y + (held ? -9 : 1), 6, 8, color);
+      text(held ? 'HOLD' : 'SWITCH', spot.x, spot.y - 44, 11 * VIEW.text, color, 'center');
+      if (power.progress <= 0) return;
+      rect(spot.x - 20, spot.y + 42, 40, 6, '#0a0e0c');
+      rect(spot.x - 19, spot.y + 43, 38 * clamp(power.progress / POWER.time, 0, 1), 4, '#9fe08a');
+    });
   }
   function drawTeam() {
     if (players.length < 2) return;
@@ -1135,6 +1172,7 @@
     }
     for (const b of bots)
       if (b.inside) add(b.x, b.y, b.working ? 60 : 42, '#7ff0e0', 0.55, b.working ? 0.25 : 0.1);
+    if (power) for (const spot of POWER.spots) add(spot.x, spot.y, 80, '#ffcf5c', 0.8, 0.25);
     for (const shell of shells) add(shell.tx, shell.ty, 50, shell.hostile ? '#ff4a34' : '#ffd27a', 0.5, 0.2);
     for (const p of pickups) add(p.x, p.y, 28, '#ffcb5c', 0.6, 0.35);
     for (const b of bullets)
@@ -1290,6 +1328,7 @@
       }
     }
     for (const p of particles) drawParticle(p);
+    drawSwitches();
     for (const p of here) drawPlayerStatus(p);
     if (player) drawDanger();
     if (player) drawBuildHelp();
@@ -1473,6 +1512,7 @@
       waveTimer,
       blackoutIn,
       blackoutTime,
+      power,
       perkTime,
     } = sim.state());
     player = players.find((p) => p.id === myId) || null;
@@ -1546,7 +1586,7 @@
     me.dashCooldown = cooldown;
   }
   function dash() {
-    if (net && ahead && player.dashCooldown <= 0 && ahead.dash <= 0) {
+    if (net && ahead && !player.held && player.dashCooldown <= 0 && ahead.dash <= 0) {
       const { dx, dy } = readInput();
       ahead.dash = createSim.data.DASH.time;
       ahead.dashAngle = dx || dy ? Math.atan2(dy, dx) : player.angle;
