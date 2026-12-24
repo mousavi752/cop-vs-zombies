@@ -236,7 +236,7 @@
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     const musicVolume = audio.createGain();
-    musicVolume.gain.value = 0.85;
+    musicVolume.gain.value = 0.6;
     musicVolume.connect(master);
     music = createMusic(audio, musicVolume, noiseBuffer);
   }
