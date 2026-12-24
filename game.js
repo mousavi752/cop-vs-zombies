@@ -163,10 +163,10 @@
   const puddles = () => wetSpots[(floor - 1) % floors.length];
 
   // Detail goes from 2 (everything) down to 0. It drops by itself on a slow device, see watchSpeed().
-  // Add ?detail=0 to the address to choose it yourself.
+  // Phones start at 1. Add ?detail=0 to the address to choose it yourself.
   const SHARPEST = [1, 1.35, 2],
     chosenDetail = new URLSearchParams(location.search).get('detail');
-  let detail = chosenDetail === null ? 2 : clamp(Number(chosenDetail) || 0, 0, 2),
+  let detail = chosenDetail === null ? (TOUCH ? 1 : 2) : clamp(Number(chosenDetail) || 0, 0, 2),
     // Canvas pixels for each unit of the room, without and with the camera zoom.
     sharpness = 1,
     pixel = 1;
@@ -190,14 +190,14 @@
   let watchedTime = 0,
     watchedFrames = 0,
     slowSpells = 0;
-  // Two slow spells of 3 seconds in a row mean the device cannot keep up.
+  // Two spells of 1.5 seconds in a row below 50 frames a second mean the device cannot keep up.
   function watchSpeed(ms) {
     // One very long frame, for example after switching tabs, says nothing about the device.
     if (state !== 'playing' || !detail || chosenDetail !== null || ms > 250) return;
     watchedTime += ms;
     watchedFrames++;
-    if (watchedTime < 3000) return;
-    slowSpells = watchedTime / watchedFrames > 25 ? slowSpells + 1 : 0;
+    if (watchedTime < 1500) return;
+    slowSpells = watchedTime / watchedFrames > 20 ? slowSpells + 1 : 0;
     watchedTime = watchedFrames = 0;
     if (slowSpells < 2) return;
     slowSpells = 0;
@@ -1419,6 +1419,8 @@
     CONE_RANGE = 430,
     glowSprites = {};
   let lightLayer = null,
+    // The color that all lights add to the room.
+    colorLayer = null,
     // One light with its shadows, and all of those together.
     beamLayer = null,
     beamSum = null,
@@ -1446,7 +1448,7 @@
     ctx.restore();
   }
   function buildLightSprites() {
-    [lightLayer, beamLayer, beamSum, flashSum] = Array.from({ length: 4 }, () => {
+    [lightLayer, colorLayer, beamLayer, beamSum, flashSum] = Array.from({ length: 5 }, () => {
       const layer = newCanvas(W * LIGHT_SCALE, H * LIGHT_SCALE);
       layer.getContext('2d').scale(LIGHT_SCALE, LIGHT_SCALE);
       return layer;
@@ -1675,14 +1677,31 @@
     g.globalAlpha = 0.95;
     g.drawImage(beamSum, 0, 0, W, H);
     if (flashed) g.drawImage(flashSum, 0, 0, W, H);
+    // Everything is added up on these small layers first. Painting each light straight onto the
+    // full-size canvas is what made phones slow.
+    const c = colorLayer.getContext('2d');
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 1;
+    c.clearRect(0, 0, W, H);
+    c.globalCompositeOperation = 'lighter';
+    for (const l of lights) {
+      c.globalAlpha = clamp(l.tint, 0, 1);
+      c.drawImage(glowSprite(l.color), l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
+    }
+    c.globalAlpha = 0.13;
+    c.drawImage(beamSum, 0, 0, W, H);
+    c.globalAlpha = 0.4;
+    if (flashed) c.drawImage(flashSum, 0, 0, W, H);
+    // The dark edges of the room dim both the room and the colored light.
+    g.globalCompositeOperation = 'source-over';
+    c.globalCompositeOperation = 'destination-out';
+    g.globalAlpha = c.globalAlpha = 1;
+    g.drawImage(vignette, 0, 0, W, H);
+    c.drawImage(vignette, 0, 0, W, H);
     ctx.drawImage(lightLayer, 0, 0, W, H);
-    for (const l of lights) glow(l.x, l.y, l.r, l.color, l.tint);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 0.13;
-    ctx.drawImage(beamSum, 0, 0, W, H);
-    ctx.globalAlpha = 0.4;
-    if (flashed) ctx.drawImage(flashSum, 0, 0, W, H);
+    ctx.drawImage(colorLayer, 0, 0, W, H);
     ctx.restore();
     if (detail) drawReflections(lights);
     effects.drawDust(ctx, (x, y) => {
@@ -1695,7 +1714,6 @@
       }
       return light;
     });
-    ctx.drawImage(vignette, 0, 0);
   }
   // Lights smear out over wet spots.
   function drawReflections(lights) {

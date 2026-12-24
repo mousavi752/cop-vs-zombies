@@ -223,7 +223,7 @@ function broadcast(room) {
   room.events = [];
   for (const { ws } of online(room))
     // A device on a slow connection skips updates instead of falling further behind.
-    if (ws.readyState === ws.OPEN && ws.bufferedAmount < 100_000) ws.send(text);
+    if (ws.readyState === ws.OPEN && ws.bufferedAmount < 30_000) ws.send(text);
     else everyone = false;
   room.finalSent = over && everyone;
 }

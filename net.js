@@ -1,12 +1,24 @@
 // The connection to a co-op room. The server runs the game and sends about 20 snapshots a second.
-// They are shown slightly in the past, so movement between two of them can be drawn smoothly.
+// They are shown slightly in the past, so movement between two of them can be drawn smoothly. How far
+// in the past depends on the Wi-Fi: phones often receive several snapshots at once, after a pause.
 window.createNet = ({ onRoom, onEvent, onError, onStatus, onExpired }) => {
-  const DELAY = 100,
+  const MIN_DELAY = 100,
+    MAX_DELAY = 250,
+    // Time between two snapshots, plus a little spare.
+    SPACING = 60,
+    // The connection is judged by its last 3 seconds of snapshots.
+    JUDGED = 60,
     INPUT_GAP = 33,
+    // Phones let their Wi-Fi nap when they send nothing, which holds back the snapshots too.
+    KEEP_AWAKE = 100,
     SEAT = 'dead-shift-seat';
   let ws = null,
     snapshots = [],
-    clockGap = Infinity,
+    // How far this device's clock was ahead of each recent snapshot on arrival.
+    gaps = [],
+    // The moment of the game on screen, and when it was last moved forward.
+    shown = null,
+    shownAt = 0,
     me = null,
     lastInput = '',
     lastInputAt = 0,
@@ -69,14 +81,17 @@ window.createNet = ({ onRoom, onEvent, onError, onStatus, onExpired }) => {
       onRoom(message);
     } else if (message.t === 's') {
       const gap = performance.now() - message.s.time;
-      // A new run restarts the server's clock. Slow drift lets the estimate recover after a bad moment.
+      // A new run restarts the server's clock.
       const previous = snapshots.at(-1);
       if (previous && message.s.time < previous.time) {
         snapshots = [];
-        clockGap = Infinity;
+        gaps = [];
+        shown = null;
       }
-      clockGap = Math.min(clockGap + 0.2, gap);
-      if (gap - clockGap > 1000) clockGap = gap;
+      // After a long break, such as a paused room, the old gaps mean nothing.
+      if (gap - Math.min(...gaps) > 1000) gaps = [];
+      gaps.push(gap);
+      if (gaps.length > JUDGED) gaps.shift();
       snapshots.push(message.s);
       if (snapshots.length > 20) snapshots.shift();
       for (const event of message.ev) onEvent(...event);
@@ -101,13 +116,26 @@ window.createNet = ({ onRoom, onEvent, onError, onStatus, onExpired }) => {
       return mixed;
     });
   }
+  // Moves the shown moment along with real time. When the delay has to change, the game runs a bit
+  // slower or faster for a while, because a jump would be visible.
+  function playback() {
+    const now = performance.now(),
+      fastest = Math.min(...gaps),
+      delay = Math.max(MIN_DELAY, Math.min(MAX_DELAY, SPACING + Math.max(...gaps) - fastest)),
+      wanted = now - fastest - delay,
+      passed = now - shownAt;
+    shownAt = now;
+    if (shown === null || Math.abs(wanted - shown) > 1000) return (shown = wanted);
+    const correction = (wanted - shown - passed) * Math.min(1, passed / 400);
+    return (shown += passed + Math.max(-passed / 2, Math.min(passed / 2, correction)));
+  }
   function sample() {
     const latest = snapshots.at(-1);
     if (!latest) return null;
-    const time = performance.now() - clockGap - DELAY;
+    const time = playback();
     while (snapshots.length > 2 && snapshots[1].time <= time) snapshots.shift();
     const [a, b = a] = snapshots,
-      k = b === a ? 1 : Math.max(0, Math.min(1, (time - a.time) / (b.time - a.time)));
+      k = b === a ? 1 : Math.max(0, Math.min(1, (time - a.time) / (b.time - a.time || 1)));
     const sameFloor = a.floor === b.floor;
     return {
       ...b,
@@ -145,7 +173,7 @@ window.createNet = ({ onRoom, onEvent, onError, onStatus, onExpired }) => {
     input({ dx, dy, angle, fire }) {
       const text = JSON.stringify({ t: 'in', dx, dy, angle: Math.round(angle * 100) / 100, fire }),
         now = performance.now();
-      if (text === lastInput && now - lastInputAt < 500) return;
+      if (text === lastInput && now - lastInputAt < KEEP_AWAKE) return;
       // Pressing or letting go is sent at once. Pure aiming can wait for the next slot.
       const urgent = lastInput.replace(/"angle":[^,]+/, '') !== text.replace(/"angle":[^,]+/, '');
       if (now - lastInputAt < (urgent ? 8 : INPUT_GAP)) return;
