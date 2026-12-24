@@ -17,6 +17,7 @@
     particles = [],
     pickups = [],
     towers = [],
+    bots = [],
     decals = [],
     floor = 1,
     wave = 1,
@@ -42,7 +43,13 @@
     streakTimer = 0,
     freezeTime = 0,
     slowTime = 0,
-    nearDeathCooldown = 0;
+    nearDeathCooldown = 0,
+    mutations = [],
+    shells = [],
+    best = loadBest(),
+    hint = null,
+    hintQueue = [],
+    seenHints = loadHints();
   let perkChoices = [],
     perkOpenedAt = 0,
     growlTimer = 3,
@@ -169,6 +176,7 @@
     sprinter: { hp: 18, speed: 122, damage: 7, r: 10, scrap: 4, color: '#a8735f' },
     spitter: { hp: 36, speed: 52, damage: 9, r: 13, scrap: 7, color: '#7d6b94' },
     exploder: { hp: 38, speed: 76, damage: 24, r: 15, scrap: 6, color: '#b0673f' },
+    brute: { hp: 120, speed: 50, damage: 24, r: 18, scrap: 12, color: '#6d7f8c' },
     boss: { hp: 700, speed: 50, damage: 22, r: 28, scrap: 90, color: '#9c745a' },
   };
   const perks = [
@@ -180,6 +188,126 @@
     { id: 'scrap', name: 'SCAVENGER', text: ['+25% scrap, collected', 'from further away'], max: 3 },
     { id: 'speed', name: 'FAST BOOTS', text: ['Move 10% faster', ''], max: 3 },
     { id: 'dash', name: 'LIGHT FEET', text: ['Dash recharges', '25% faster'], max: 3 },
+    { id: 'engineer', name: 'ENGINEER', text: ['+20% turret damage', 'and turret health'], max: 3 },
+    // Bonuses never run out. They fill the cards once real perks are maxed.
+    {
+      id: 'ration',
+      name: 'FIELD RATIONS',
+      text: ['Heal 60 health', 'right now'],
+      max: Infinity,
+      bonus: true,
+    },
+    { id: 'cache', name: 'SCRAP CACHE', text: ['Get 200 scrap', 'right now'], max: Infinity, bonus: true },
+    {
+      id: 'overhaul',
+      name: 'OVERHAUL',
+      text: ['Fully repair', 'all your turrets'],
+      max: Infinity,
+      bonus: true,
+    },
+  ];
+  // Turret types by number key. The first entry is empty so that key 1 is index 1.
+  const TURRETS = [
+    null,
+    {
+      name: 'CANNON',
+      unlock: 1,
+      cost: 50,
+      hp: 150,
+      range: 220,
+      rate: 0.6,
+      damage: 20,
+      color: '#a78354',
+      barrel: '#d3ba83',
+      light: '#ffc46b',
+    },
+    {
+      name: 'LASER',
+      unlock: 3,
+      cost: 85,
+      hp: 120,
+      range: 260,
+      rate: 1.15,
+      damage: 32,
+      color: '#478d88',
+      barrel: '#9ce4d9',
+      light: '#6fe8e0',
+    },
+    {
+      name: 'FLAMER',
+      unlock: 5,
+      cost: 65,
+      hp: 260,
+      range: 105,
+      rate: 0.12,
+      damage: 5,
+      color: '#9c4a2f',
+      barrel: '#f08a3c',
+      light: '#ff8a3c',
+    },
+    {
+      name: 'FROST',
+      unlock: 6,
+      cost: 55,
+      hp: 170,
+      range: 130,
+      rate: 0.9,
+      damage: 4,
+      color: '#4a6f9c',
+      barrel: '#bfe3ff',
+      light: '#8cc8ff',
+    },
+    {
+      name: 'MORTAR',
+      unlock: 7,
+      cost: 115,
+      hp: 130,
+      range: 380,
+      minRange: 80,
+      rate: 2.6,
+      damage: 50,
+      color: '#5f6b4a',
+      barrel: '#b8c48a',
+      light: '#e0d080',
+    },
+  ];
+  const TURRET_TILE = 32,
+    TURRET_MAX_LEVEL = 5,
+    SHELL = { flight: 0.75, radius: 62 };
+  // Hired bots only come in between rounds, so they never fight for the player.
+  const BOT = { unlock: 4, cost: 90, max: 3, r: 10, speed: 150, healRate: 60, reach: 30, visit: 10 };
+  // New tools arrive one round at a time, so there is only ever one new thing to learn.
+  // unlock counts the rounds played before the tool becomes available.
+  const GUN_UPGRADE = { name: 'GUN UPGRADE', unlock: 2 },
+    TOOLS = [
+      ...TURRETS.slice(1).map((t, i) => ({ key: String(i + 1), name: t.name, unlock: t.unlock })),
+      { key: '6', name: 'REPAIR BOT', unlock: BOT.unlock },
+      { key: 'E', ...GUN_UPGRADE },
+    ];
+  // Each hint is shown once ever, and goes away as soon as the player does what it says.
+  const HINT_TIME = 12,
+    HINTS = {
+      move: { text: 'MOVE WITH  W A S D', done: () => player.moving },
+      shoot: { text: 'AIM WITH THE MOUSE  ·  HOLD CLICK TO SHOOT', done: () => mouse.down },
+      dash: { text: 'PRESS SPACE TO DASH OUT OF TROUBLE', done: () => player.dash > 0 },
+      scrap: { text: 'WALK OVER SCRAP TO PICK IT UP  ·  YOU BUY THINGS WITH IT' },
+      build: { text: 'PRESS 1, THEN CLICK OR DRAG TO BUILD TURRETS', done: () => towers.length > 0 },
+      gun: { text: 'PRESS E TO MAKE YOUR GUN STRONGER', done: () => weaponLevels.some((level) => level > 1) },
+      bot: { text: 'PRESS 6 TO HIRE A BOT  ·  IT FIXES TURRETS BETWEEN ROUNDS', done: () => bots.length > 0 },
+      fix: { text: 'POINT AT A DAMAGED TURRET AND PRESS F TO FIX IT' },
+      captured: { text: 'A RED TURRET WORKS FOR THE DEAD  ·  SHOOT IT TO TAKE IT BACK' },
+      brute: { text: 'BIG ONES WITH YELLOW HELMETS BREAK YOUR TURRETS' },
+      exploder: { text: 'GLOWING ONES EXPLODE  ·  SHOOT THEM FROM FAR AWAY' },
+      spitter: { text: 'PURPLE ONES SPIT ACID  ·  KEEP MOVING' },
+    };
+  // From floor 4 on, each floor gets random mutations, and deeper floors get more of them.
+  const MUTATIONS = [
+    { id: 'frenzy', name: 'FRENZY' },
+    { id: 'thick', name: 'THICK HIDE' },
+    { id: 'swarm', name: 'SWARM' },
+    { id: 'dark', name: 'DEAD LAMPS' },
+    { id: 'volatile', name: 'VOLATILE' },
+    { id: 'siege', name: 'SIEGE' },
   ];
   const PERK_CARD = { w: 250, h: 190, gap: 25, y: 215 },
     PERK_LOCK = 600;
@@ -191,8 +319,7 @@
     dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const SWING_TIME = 0.16,
     DRAW_TIME = 0.35;
-  const MAX_ALIVE = 42,
-    RAGE_COUNT = 5,
+  const RAGE_COUNT = 5,
     STREAK_TIME = 3,
     STREAK_STEP = 5,
     STREAK_TIERS = 4;
@@ -213,7 +340,7 @@
       ammo: weapons.map((w) => w.mag),
       reload: 0,
       max: 100,
-      scrap: 80,
+      scrap: 120,
       fire: 0,
       inv: 0,
       angle: 0,
@@ -224,6 +351,7 @@
       moving: false,
       dashCooldown: 0,
       dashAngle: 0,
+      chill: 0,
       perks: Object.fromEntries(perks.map((p) => [p.id, 0])),
     };
     enemies = [];
@@ -231,7 +359,10 @@
     particles = [];
     pickups = [];
     towers = [];
+    bots = [];
     decals = [];
+    shells = [];
+    mutations = [];
     floor = 1;
     wave = 1;
     kills = 0;
@@ -244,6 +375,8 @@
     slowTime = 0;
     nearDeathCooldown = 0;
     blackoutTime = 0;
+    hint = null;
+    hintQueue = [];
     mouse.down = false;
     state = 'playing';
     music?.start(0);
@@ -427,6 +560,27 @@
     streakLost() {
       tone('triangle', 420, 160, 0.25, 0.18);
     },
+    capture() {
+      tone('square', 660, 110, 0.5, 0.3);
+      tone('sawtooth', 330, 60, 0.7, 0.3, 0.1);
+    },
+    flame() {
+      noise(900, 0.16, 0.12);
+    },
+    frost() {
+      tone('sine', 1500, 2300, 0.18, 0.06);
+    },
+    mortar() {
+      noise(500, 0.2, 0.4);
+      tone('sine', 180, 60, 0.2, 0.3);
+    },
+    weld() {
+      if (Math.random() < 0.25) noise(6000, 0.04, 0.07);
+    },
+    clank() {
+      noise(2200, 0.05, 0.2);
+      tone('square', 240, 130, 0.05, 0.1);
+    },
     nearDeath() {
       tone('sine', 1400, 900, 0.9, 0.2);
       tone('sine', 60, 30, 0.6, 0.8);
@@ -444,16 +598,94 @@
     message = s;
     messageTime = t;
   }
+  function pad(n) {
+    return String(n).padStart(2, '0');
+  }
+  // The three maps repeat forever while the floor number keeps growing.
+  function currentMap() {
+    return floors[(floor - 1) % floors.length];
+  }
+  function mutated(id) {
+    return mutations.some((m) => m.id === id);
+  }
+  function maxAlive() {
+    return Math.min(65, 42 + waveStrength());
+  }
+  function loadBest() {
+    try {
+      return JSON.parse(localStorage.getItem('dead-shift-best'));
+    } catch {
+      return null;
+    }
+  }
+  // Returns true when this run went deeper than any run before it.
+  function saveBest() {
+    const depth = (run) => run.floor * 1e6 + run.wave * 1e5 + Math.min(run.kills, 99999),
+      run = { floor, wave, kills };
+    if (best && depth(run) <= depth(best)) return false;
+    best = run;
+    try {
+      localStorage.setItem('dead-shift-best', JSON.stringify(run));
+    } catch {
+      // Storage can be blocked. The record then lasts until the page closes.
+    }
+    return true;
+  }
+  function bestText() {
+    return best ? `BEST RUN: FLOOR ${pad(best.floor)}, WAVE ${pad(best.wave)}, ${best.kills} KILLS` : '';
+  }
+  function unlocked(tool) {
+    return waveStrength() >= tool.unlock;
+  }
+  function loadHints() {
+    try {
+      return new Set(JSON.parse(localStorage.getItem('dead-shift-hints')) || []);
+    } catch {
+      return new Set();
+    }
+  }
+  function showHint(id) {
+    if (!seenHints.has(id) && hint?.id !== id && !hintQueue.includes(id)) hintQueue.push(id);
+  }
+  function updateHints(dt) {
+    if (!hint) {
+      if (hintQueue.length) hint = { id: hintQueue.shift(), time: 0, done: false };
+      return;
+    }
+    const { done } = HINTS[hint.id];
+    hint.time += dt;
+    hint.done ||= Boolean(done?.());
+    // Stay readable for a moment even when the player is quick.
+    if (hint.time < (hint.done ? 1.2 : done ? HINT_TIME : 6)) return;
+    seenHints.add(hint.id);
+    hint = null;
+    try {
+      localStorage.setItem('dead-shift-hints', JSON.stringify([...seenHints]));
+    } catch {
+      // Storage can be blocked. Hints then show again after a page reload.
+    }
+  }
+  // The very first zombies wait until a new player has found the basic controls.
+  function learningBasics() {
+    return ['move', 'shoot'].some((id) => hint?.id === id || hintQueue.includes(id));
+  }
   function beginWave() {
+    const n = waveStrength();
     phase = 'wave';
-    spawnQueue = 13 + waveStrength() * 5;
+    // Starts small and catches up later, so the first floors leave room to learn.
+    spawnQueue = Math.round(Math.min(110, 8 + n * 4 + n * n * 0.1) * (mutated('swarm') ? 1.4 : 1));
     spawnTimer = 0.8;
-    waveTimer = 40 + waveStrength() * 2;
+    waveTimer = floor === 1 ? Infinity : Math.min(70, 40 + n * 2);
     raged = false;
-    // The very first wave has no blackout or surge, so players can learn the controls.
-    surgeTimer = waveStrength() > 0 ? rand(8, 11) : Infinity;
-    blackoutIn = waveStrength() > 0 ? rand(7, 14) : Infinity;
-    announce('FLOOR 0' + floor + '  /  WAVE 0' + wave);
+    surgeTimer = n >= 3 ? rand(8, 11) : Infinity;
+    blackoutIn = n >= 4 ? rand(7, 14) : Infinity;
+    const tool = TOOLS.find((t) => t.unlock === n);
+    if (tool) announce('NEW  /  PRESS ' + tool.key + ' FOR ' + tool.name, 5);
+    else announce('FLOOR ' + pad(floor) + '  /  WAVE ' + pad(wave));
+    if (n === 0) ['move', 'shoot', 'dash'].forEach(showHint);
+    if (n === TURRETS[1].unlock) showHint('build');
+    if (n === GUN_UPGRADE.unlock) showHint('gun');
+    if (n === BOT.unlock) showHint('bot');
   }
   function enterNextFloor() {
     floor++;
@@ -463,38 +695,41 @@
     particles = [];
     for (const p of pickups) player.scrap += p.value;
     pickups = [];
-    // The next floor has a different layout, so old defenses are sold back at full price.
-    for (const t of towers) player.scrap += towerCost(t.type);
+    // The next floor has a different layout, so your turrets are sold off.
+    for (const t of towers) if (!t.hostile) player.scrap += sellValue(t);
     towers = [];
+    shells = [];
+    const pool = [...MUTATIONS],
+      count = Math.min(3, Math.floor((floor - 1) / 3));
+    mutations = Array.from({ length: count }, () => pool.splice(Math.floor(rand(0, pool.length)), 1)[0]);
     player.x = W / 2;
     player.y = 310;
-    fields.small = fields.boss = null;
-    music?.start(floor - 1);
+    fields.small = fields.boss = fields.turrets = null;
+    for (const b of bots) b.inside = false;
+    music?.start((floor - 1) % floors.length);
     beginWave();
   }
-  function towerCost(type) {
-    return type === 1 ? 60 : 100;
-  }
   function updateWave(dt) {
+    if (learningBasics()) return;
     if (phase === 'wave') {
       waveTimer -= dt;
       spawnTimer -= dt;
       surgeTimer -= dt;
-      if (spawnQueue > 0 && spawnTimer <= 0 && enemies.length < MAX_ALIVE) {
-        spawnPack(Math.floor(rand(3, 5.5)));
-        spawnTimer = rand(2.3, 3.2) - waveStrength() * 0.16;
+      if (spawnQueue > 0 && spawnTimer <= 0 && enemies.length < maxAlive()) {
+        spawnPack(Math.floor(rand(3, 5.5) + waveStrength() / 5));
+        spawnTimer = Math.max(0.8, rand(2.3, 3.2) - waveStrength() * 0.16);
       }
       if (spawnQueue > 0 && surgeTimer <= 0) {
         surgeTimer = rand(11, 14);
         announce('THEY ARE COMING FROM EVERYWHERE', 2);
         play('siren');
         shake = 5;
-        for (let i = 0; i < 3; i++) spawnPack(2 + floor);
+        for (let i = 0; i < 3; i++) spawnPack(Math.min(8, 2 + floor));
       }
       if (spawnQueue === 0 && enemies.length === 0) {
         if (wave < 3) {
           phase = 'break';
-          phaseTimer = 4;
+          phaseTimer = bots.length ? BOT.visit : 4;
           heal(15);
           play('clear');
           announce('WAVE CLEAR  /  +15 HEALTH', 3);
@@ -527,17 +762,13 @@
       spawnTimer -= dt;
       if (bossAlive && spawnTimer <= 0) {
         spawnTimer = 8;
-        if (enemies.length < 14) {
-          spawnQueue = 3;
-          spawnPack(3);
+        if (enemies.length < 14 + waveStrength()) {
+          spawnQueue = 3 + Math.floor(floor / 2);
+          spawnPack(spawnQueue);
         }
       }
       if (!bossAlive && enemies.length) enrageLast();
       if (enemies.length) return;
-      if (floor === 3) {
-        end(true);
-        return;
-      }
       phase = 'transition';
       phaseTimer = 5;
       heal(40);
@@ -552,9 +783,9 @@
   }
   function startBoss() {
     phase = 'boss';
-    phaseTimer = 3;
+    phaseTimer = bots.length && !enemies.length ? BOT.visit : 3;
     raged = false;
-    announce('WARNING  /  ' + floors[floor - 1].boss, 3);
+    announce('WARNING  /  ' + currentMap().boss, 3);
     play('siren');
   }
   // The last few go berserk, so the end of a wave is a sprint instead of a cleanup.
@@ -582,6 +813,7 @@
     }
   }
   function lampPower() {
+    if (mutated('dark')) return 0.12;
     if (blackoutTime > 0) return blackoutTime < 0.5 ? 1 - blackoutTime * 2 : 0;
     return blackoutIn < 1.2 && phase === 'wave' ? 0.55 + Math.sin(last / 70) * 0.4 : 1;
   }
@@ -610,7 +842,7 @@
     if (state === 'perk') return 0.12;
     let close = 0;
     for (const e of enemies) close += clamp(1 - dist(e, player) / 330, 0, 1);
-    let level = 0.16 + close / 7 + (enemies.length / MAX_ALIVE) * 0.4;
+    let level = 0.16 + close / 7 + (enemies.length / maxAlive()) * 0.4;
     if (phase === 'boss' || phase === 'bossfight') level += 0.3;
     if (blackoutTime > 0) level += 0.15;
     if (player.hp < player.max * 0.3) level += 0.2;
@@ -628,10 +860,10 @@
     return Math.hypot(x - clamp(x, bx, bx + bw), y - clamp(y, by, by + bh)) < r;
   }
   function hitsWall(x, y, r) {
-    return floors[floor - 1].walls.some((box) => touchesBox(box, x, y, r));
+    return currentMap().walls.some((box) => touchesBox(box, x, y, r));
   }
   function inWater(o) {
-    return floors[floor - 1].water.some((box) => touchesBox(box, o.x, o.y, 1));
+    return currentMap().water.some((box) => touchesBox(box, o.x, o.y, 1));
   }
   function keepInRoom(o) {
     o.x = clamp(o.x, arena.x + 12, arena.x + arena.w - 12);
@@ -641,7 +873,7 @@
   function keepInBounds(o, r) {
     // Room first: a circle shoved past the edge could otherwise be pulled back into a wall.
     keepInRoom(o);
-    for (const [bx, by, bw, bh] of floors[floor - 1].walls) {
+    for (const [bx, by, bw, bh] of currentMap().walls) {
       const nx = clamp(o.x, bx, bx + bw),
         ny = clamp(o.y, by, by + bh),
         d = Math.hypot(o.x - nx, o.y - ny);
@@ -668,7 +900,7 @@
   // Distance along a direction to the first wall, or Infinity.
   function rayToWall(x, y, dx, dy, pad = 0) {
     let first = Infinity;
-    for (const [bx, by, bw, bh] of floors[floor - 1].walls) {
+    for (const [bx, by, bw, bh] of currentMap().walls) {
       let near = 0,
         far = Infinity;
       for (const [origin, direction, low, high] of [
@@ -697,7 +929,7 @@
   const CELL = 24,
     COLS = 38,
     ROWS = 19,
-    fields = { small: null, boss: null, timer: 0 };
+    fields = { small: null, boss: null, turrets: null, timer: 0 };
   const cellCenter = (c, r) => ({ x: arena.x + CELL * (c + 0.5), y: arena.y + CELL * (r + 0.5) });
   function cellOf(o) {
     return {
@@ -705,7 +937,7 @@
       r: clamp(Math.floor((o.y - arena.y) / CELL), 0, ROWS - 1),
     };
   }
-  function buildField(radius) {
+  function buildField(radius, goals = [player]) {
     const cost = new Float32Array(COLS * ROWS).fill(Infinity),
       open = [],
       queue = [];
@@ -714,14 +946,17 @@
         const p = cellCenter(c, r);
         open.push(!hitsWall(p.x, p.y, radius));
       }
-    const { c, r } = cellOf(player);
-    for (let y = Math.max(0, r - 1); y <= Math.min(ROWS - 1, r + 1); y++)
-      for (let x = Math.max(0, c - 1); x <= Math.min(COLS - 1, c + 1); x++) {
-        const p = cellCenter(x, y);
-        if (!open[y * COLS + x] || !pathClear(p, player)) continue;
-        cost[y * COLS + x] = dist(p, player) / CELL;
-        queue.push([x, y]);
-      }
+    for (const goal of goals) {
+      const { c, r } = cellOf(goal);
+      for (let y = Math.max(0, r - 1); y <= Math.min(ROWS - 1, r + 1); y++)
+        for (let x = Math.max(0, c - 1); x <= Math.min(COLS - 1, c + 1); x++) {
+          const p = cellCenter(x, y),
+            start = dist(p, goal) / CELL;
+          if (!open[y * COLS + x] || start >= cost[y * COLS + x] || !pathClear(p, goal)) continue;
+          cost[y * COLS + x] = start;
+          queue.push([x, y]);
+        }
+    }
     for (let head = 0; head < queue.length; head++) {
       const [x, y] = queue[head];
       for (let dy = -1; dy <= 1; dy++)
@@ -746,14 +981,19 @@
     fields.timer = 0.2;
     fields.small = buildField(13);
     fields.boss = enemies.some((e) => e.type === 'boss') ? buildField(24) : null;
+    const mine = towers.filter((t) => !t.hostile);
+    fields.turrets = mine.length && enemies.some((e) => e.type === 'brute') ? buildField(17, mine) : null;
   }
   function wallRadius(e) {
     return e.type === 'boss' ? 24 : e.r - 1;
   }
-  function pathAngle(e) {
-    const direct = Math.atan2(player.y - e.y, player.x - e.x);
-    if (pathClear(e, player, wallRadius(e) - 1)) return direct;
-    const field = e.type === 'boss' ? fields.boss : fields.small;
+  function pathAngle(
+    e,
+    goal = player,
+    field = goal !== player ? fields.turrets : e.type === 'boss' ? fields.boss : fields.small,
+  ) {
+    const direct = Math.atan2(goal.y - e.y, goal.x - e.x);
+    if (pathClear(e, goal, wallRadius(e) - 1)) return direct;
     if (!field) return direct;
     const { c, r } = cellOf(e);
     let best = Infinity,
@@ -776,7 +1016,7 @@
     return t > VENT.cycle - VENT.burst - VENT.warn ? 'warn' : 'idle';
   }
   function updateVents(dt) {
-    floors[floor - 1].vents.forEach(([x, y], i) => {
+    currentMap().vents.forEach(([x, y], i) => {
       if (ventState(i) !== 'burst') return;
       const vent = { x, y };
       play('steam');
@@ -800,7 +1040,8 @@
   }
 
   function openPerks() {
-    const available = perks.filter((p) => player.perks[p.id] < p.max);
+    let available = perks.filter((p) => !p.bonus && player.perks[p.id] < p.max);
+    if (available.length < 3) available = [...available, ...perks.filter((p) => p.bonus)];
     perkChoices = [];
     while (perkChoices.length < 3 && available.length)
       perkChoices.push(available.splice(Math.floor(rand(0, available.length)), 1)[0]);
@@ -829,12 +1070,16 @@
       player.max += 25;
       player.hp = Math.min(player.max, player.hp + 25);
     }
+    if (perk.id === 'engineer') for (const t of towers) resizeTurret(t);
+    if (perk.id === 'ration') heal(60);
+    if (perk.id === 'cache') player.scrap += 200;
+    if (perk.id === 'overhaul') for (const t of towers) if (!t.hostile) t.hp = t.max;
     state = 'playing';
     play('perk');
     announce(perk.name, 1.5);
   }
   function skipBreak() {
-    if (phase === 'break' || phase === 'transition') phaseTimer = 0;
+    if (phase === 'break' || phase === 'boss' || phase === 'transition') phaseTimer = 0;
   }
   function heal(n) {
     player.hp = Math.min(player.max, player.hp + n);
@@ -846,7 +1091,7 @@
     shake = 7;
     particlesAt(player.x, player.y, '#db7259', 10);
     play('hurt');
-    if (player.hp <= 0) end(false);
+    if (player.hp <= 0) end();
     else if (player.hp < player.max * 0.25 && nearDeathCooldown <= 0) {
       // A close call slows time for a moment and leaves a chance to escape.
       nearDeathCooldown = 15;
@@ -896,7 +1141,8 @@
     player.dashCooldown -= dt;
     const { dx, dy } = moveInput(),
       len = Math.hypot(dx, dy) || 1,
-      speed = 145 * (1 + player.perks.speed * 0.1) * (inWater(player) ? 0.65 : 1);
+      speed =
+        145 * (1 + player.perks.speed * 0.1) * (inWater(player) ? 0.65 : 1) * (player.chill > 0 ? 0.6 : 1);
     let vx = (dx / len) * speed,
       vy = (dy / len) * speed;
     if (player.dash > 0) {
@@ -921,10 +1167,18 @@
     let n = waveStrength(),
       boss = type === 'boss',
       base = enemyTypes[type];
+    // Health grows faster and faster, so no build stays strong enough forever.
+    const speedLimit = Math.min(138, base.speed * 1.7),
+      speed = Math.min(speedLimit, base.speed + n * (boss ? 1.5 : 2.6));
     return {
-      hp: Math.round(base.hp * (1 + n * (boss ? 0.16 : 0.1))),
-      speed: base.speed + n * (boss ? 1.5 : 2.6),
-      damage: Math.round(base.damage * (1 + n * 0.09)),
+      hp: Math.round(
+        base.hp *
+          (1 + n * (boss ? 0.18 : 0.1) + n * n * (boss ? 0.012 : 0.006)) *
+          (mutated('thick') ? 1.35 : 1),
+      ),
+      speed: Math.min(142, speed * (mutated('frenzy') ? 1.2 : 1)),
+      // Early hits are softer, and reach full strength on floor 3.
+      damage: Math.round(base.damage * Math.min(4, 1 + n * 0.09) * Math.min(1, 0.65 + n * 0.06)),
     };
   }
   function makeEnemy(type, x, y) {
@@ -948,6 +1202,7 @@
       fuse: 0,
       rage: false,
       scald: 0,
+      chill: 0,
       step: rand(0, 6),
     };
   }
@@ -955,10 +1210,12 @@
   function pickEnemyType() {
     const n = waveStrength(),
       odds = {
-        exploder: n >= 2 ? 0.12 : 0,
-        spitter: n >= 3 ? 0.11 : 0,
-        sprinter: n >= 1 ? 0.12 + n * 0.015 : 0,
-        fast: 0.2 + floor * 0.04,
+        // The more turrets you own, the more turret breakers show up.
+        brute: n >= 3 ? Math.min(0.25, 0.05 + towers.length * 0.012) + (mutated('siege') ? 0.12 : 0) : 0,
+        exploder: (n >= 4 ? 0.12 : 0) + (mutated('volatile') ? 0.15 : 0),
+        spitter: n >= 5 ? 0.11 : 0,
+        sprinter: n >= 2 ? Math.min(0.28, 0.12 + n * 0.015) : 0,
+        fast: n >= 1 ? Math.min(0.3, 0.2 + floor * 0.04) : 0,
       };
     let roll = Math.random();
     for (const type in odds) {
@@ -993,6 +1250,7 @@
     for (let i = 0; i < 20 && (hitsWall(spot.x, spot.y, enemyTypes[type].r) || dist(spot, player) < 170); i++)
       spot = sidePoint(side, Math.random());
     enemies.push(makeEnemy(type, spot.x, spot.y));
+    if (HINTS[type]) showHint(type);
   }
   function particlesAt(x, y, color, n = 6) {
     for (let i = 0; i < n; i++)
@@ -1007,15 +1265,18 @@
       });
   }
   function upgradeCost() {
-    return 45 + (weaponLevels[weapon] - 1) * 25;
+    const n = weaponLevels[weapon] - 1;
+    return 45 + n * 25 + n * n * 5;
+  }
+  function lockedTool(tool) {
+    if (unlocked(tool)) return false;
+    const map = Math.floor(tool.unlock / 3) + 1;
+    announce('UNLOCKS ON FLOOR ' + pad(map) + '  /  WAVE ' + pad((tool.unlock % 3) + 1), 1.5);
+    return true;
   }
   function upgradeWeapon() {
-    let level = weaponLevels[weapon],
-      cost = upgradeCost();
-    if (level >= 5) {
-      announce(weapons[weapon].name + ' IS MAX LEVEL', 1.5);
-      return;
-    }
+    if (lockedTool(GUN_UPGRADE)) return;
+    const cost = upgradeCost();
     if (player.scrap < cost) {
       announce('NOT ENOUGH SCRAP', 1.5);
       return;
@@ -1054,6 +1315,13 @@
           hit = true;
         }
       }
+      for (const t of towers) {
+        const off = Math.atan2(t.y - player.y, t.x - player.x) - a;
+        if (t.hostile && dist(player, t) < 84 && Math.cos(off) > 0.65 && pathClear(player, t)) {
+          hurtTurret(t, shotDamage);
+          hit = true;
+        }
+      }
       particlesAt(player.x + Math.cos(a) * 39, player.y + Math.sin(a) * 39, '#e7d0a1', hit ? 8 : 3);
       return;
     }
@@ -1075,10 +1343,11 @@
     shake = Math.max(shake, 1.5);
     if (--player.ammo[weapon] === 0) startReload();
   }
-  function damage(e, n, a) {
+  // byTurret kills pay less and do not feed the streak, so hiding behind turrets is never the best plan.
+  function damage(e, n, a, { byTurret = false, push = 4 } = {}) {
     if (e.dead) return;
     // Bosses barely flinch, otherwise rapid fire pins them in place.
-    const knockback = e.type === 'boss' ? 0.5 : 4;
+    const knockback = e.type === 'boss' ? Math.min(push, 0.5) : push;
     e.hp -= n;
     e.hit = 0.12;
     e.x += Math.cos(a) * knockback;
@@ -1090,14 +1359,17 @@
     }
     e.dead = true;
     kills++;
-    addToStreak();
+    showHint('scrap');
+    if (!byTurret) addToStreak();
     if (kills % 2 === 0) heal(player.perks.leech);
     play('kill');
     pickups.push({
       x: e.x,
       y: e.y,
       value: Math.round(
-        enemyTypes[e.type].scrap * (1 + player.perks.scrap * 0.25) * (1 + streakTier() * 0.25),
+        enemyTypes[e.type].scrap *
+          (1 + player.perks.scrap * 0.25) *
+          (byTurret ? 0.7 : 1 + streakTier() * 0.25),
       ),
       life: 20,
     });
@@ -1117,6 +1389,8 @@
     for (const other of enemies)
       if (!other.dead && dist(e, other) < BLAST.radius + other.r && pathClear(e, other))
         damage(other, e.damage * 3, Math.atan2(other.y - e.y, other.x - e.x));
+    for (const t of towers)
+      if (dist(e, t) < BLAST.radius + 10 && pathClear(e, t)) hurtTurret(t, e.damage * 2);
     if (dist(e, player) < BLAST.radius && pathClear(e, player)) hurtPlayer(e.damage);
   }
 
@@ -1126,7 +1400,7 @@
   }
   function enemySpeed(e) {
     const speed = e.rage ? Math.min(e.speed * 1.6, 140) : e.speed;
-    return inWater(e) ? speed * 0.65 : speed;
+    return speed * (inWater(e) ? 0.65 : 1) * (e.chill > 0 ? (e.type === 'boss' ? 0.8 : 0.5) : 1);
   }
   // Heads for the player, walking around walls when needed.
   function hunt(e, d, dt) {
@@ -1161,16 +1435,7 @@
     if (sees && d < 340 && e.special <= 0) {
       e.special = rand(2, 3);
       play('spit');
-      bullets.push({
-        x: e.x,
-        y: e.y,
-        vx: Math.cos(a) * 210,
-        vy: Math.sin(a) * 210,
-        damage: e.damage,
-        life: 2.2,
-        color: '#b7e06a',
-        friendly: false,
-      });
+      shootAcid(e, a, 210);
     }
   }
   function moveExploder(e, a, d, dt) {
@@ -1189,8 +1454,89 @@
     }
     hunt(e, d, dt);
   }
+  // Each map's boss has its own attack: a charge, a ring of acid, or raising the dead.
+  function moveBoss(e, a, d, dt) {
+    const theme = currentMap().theme;
+    if (e.lunge > 0) {
+      e.lunge -= dt;
+      chase(e, e.lungeAngle, 430, dt);
+      return;
+    }
+    if (e.windup > 0) {
+      e.windup -= dt;
+      if (e.windup > 0) return;
+      if (theme === 'cells') {
+        e.lunge = 0.65;
+        e.lungeAngle = a;
+        play('lunge');
+      } else if (theme === 'drain') {
+        play('spit');
+        const count = Math.min(24, 11 + floor);
+        for (let i = 0; i < count; i++) shootAcid(e, a + (i / count) * Math.PI * 2, 170);
+      } else {
+        play('rage');
+        for (let i = 0; i < Math.min(8, 2 + floor / 3); i++) {
+          const grave = decals.length ? decals[Math.floor(rand(0, decals.length))] : e;
+          if (dist(grave, player) < 90) continue;
+          enemies.push(makeEnemy('normal', grave.x + rand(-10, 10), grave.y + rand(-10, 10)));
+          particlesAt(grave.x, grave.y, '#b7e06a', 14);
+        }
+      }
+      return;
+    }
+    if (e.special <= 0 && d < 430 && (theme !== 'cells' || pathClear(e, player, 12))) {
+      e.windup = 0.75;
+      e.special = theme === 'boiler' ? 6.5 : 4.5;
+      play('boss');
+      return;
+    }
+    hunt(e, d, dt);
+  }
+  function shootAcid(e, a, speed) {
+    bullets.push({
+      x: e.x,
+      y: e.y,
+      vx: Math.cos(a) * speed,
+      vy: Math.sin(a) * speed,
+      damage: e.damage,
+      life: 2.4,
+      color: '#b7e06a',
+      edge: '#4e6b2c',
+      friendly: false,
+    });
+  }
+  // The turret an enemy goes for, if any. Brutes want turrets; others only attack what is close.
+  function turretTarget(e) {
+    if (e.type === 'spitter' || e.lunge > 0 || e.windup > 0 || e.fuse > 0) return null;
+    const brute = e.type === 'brute';
+    let target = null,
+      reach = brute ? Infinity : Math.min(105, dist(e, player));
+    for (const t of towers) {
+      if (t.hostile || dist(e, t) >= reach) continue;
+      if (!brute && !pathClear(e, t)) continue;
+      reach = dist(e, t);
+      target = t;
+    }
+    return target;
+  }
+  function besiege(e, t, dt) {
+    if (dist(e, t) > e.r + 17) {
+      chase(e, pathAngle(e, t), enemySpeed(e), dt);
+      return;
+    }
+    if (e.type === 'exploder') {
+      e.fuse = BLAST.fuse;
+      play('fuse');
+    } else if (e.attack <= 0) {
+      e.attack = 0.9;
+      hurtTurret(t, e.damage);
+    }
+  }
   function moveEnemy(e, a, d, dt) {
-    if (e.type === 'fast') moveRunner(e, a, d, dt);
+    const turret = turretTarget(e);
+    if (turret) besiege(e, turret, dt);
+    else if (e.type === 'boss') moveBoss(e, a, d, dt);
+    else if (e.type === 'fast') moveRunner(e, a, d, dt);
     else if (e.type === 'spitter') moveSpitter(e, a, d, dt);
     else if (e.type === 'exploder') moveExploder(e, a, d, dt);
     else hunt(e, d, dt);
@@ -1229,12 +1575,25 @@
         if (dist(b, player) < 15 && player.inv <= 0) {
           b.life = 0;
           hurtPlayer(b.damage);
+          continue;
         }
+        // Your turrets soak up shots, so they also work as cover.
+        const shield = towers.find((t) => !t.hostile && dist(b, t) < 17);
+        if (shield) {
+          b.life = 0;
+          hurtTurret(shield, b.damage);
+        }
+        continue;
+      }
+      const captured = towers.find((t) => t.hostile && dist(b, t) < 18);
+      if (captured) {
+        b.life = 0;
+        hurtTurret(captured, b.damage);
         continue;
       }
       for (const e of enemies) {
         if (e.dead || b.struck.includes(e) || dist(b, e) >= e.r + 3) continue;
-        damage(e, b.damage, Math.atan2(b.vy, b.vx));
+        damage(e, b.damage, Math.atan2(b.vy, b.vx), { byTurret: b.byTurret });
         b.struck.push(e);
         if (b.pierce-- <= 0) {
           b.life = 0;
@@ -1257,31 +1616,414 @@
     }
   }
 
-  function place() {
-    let cost = towerCost(build);
+  function turretPrice(type) {
+    const owned = towers.filter((t) => !t.hostile).length;
+    return Math.round((TURRETS[type].cost * (1 + owned * 0.05)) / 5) * 5;
+  }
+  function turretTile(x, y) {
+    const snap = (value, start) => start + (Math.floor((value - start) / TURRET_TILE) + 0.5) * TURRET_TILE;
+    return { x: snap(x, arena.x), y: snap(y, arena.y) };
+  }
+  function canBuildAt({ x, y }) {
+    return (
+      x > arena.x + 14 &&
+      x < arena.x + arena.w - 14 &&
+      y > arena.y + 14 &&
+      y < arena.y + arena.h - 14 &&
+      dist({ x, y }, player) >= 24 &&
+      !hitsWall(x, y, 13) &&
+      !towers.some((t) => t.x === x && t.y === y)
+    );
+  }
+  function resizeTurret(t) {
+    const max = Math.round(
+      TURRETS[t.type].hp * (1 + (t.level - 1) * 0.5) * (1 + player.perks.engineer * 0.2),
+    );
+    t.hp *= max / t.max;
+    t.max = max;
+  }
+  function makeTurret(type, x, y) {
+    const hp = TURRETS[type].hp,
+      t = {
+        x,
+        y,
+        type,
+        level: 1,
+        hp,
+        max: hp,
+        hostile: false,
+        spent: 0,
+        fire: 0,
+        flash: 0,
+        hit: 0,
+        angle: -Math.PI / 2,
+      };
+    resizeTurret(t);
+    return t;
+  }
+  function tryBuild(x, y, quiet) {
+    const tile = turretTile(x, y),
+      price = turretPrice(build);
+    if (!canBuildAt(tile)) {
+      if (!quiet) announce('CAN’T BUILD THERE', 1.2);
+      return;
+    }
+    if (player.scrap < price) {
+      if (!quiet) announce('NOT ENOUGH SCRAP', 1.2);
+      return;
+    }
+    player.scrap -= price;
+    const t = makeTurret(build, tile.x, tile.y);
+    t.spent = price;
+    towers.push(t);
+    play('build');
+    particlesAt(tile.x, tile.y, '#f1bc72', 6);
+  }
+  // Fills every tile the cursor crossed, so even a fast drag leaves no gaps.
+  function buildAlong(from, to) {
+    const steps = Math.ceil(dist(from, to) / (TURRET_TILE / 4));
+    for (let i = 1; i <= steps; i++)
+      tryBuild(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps, true);
+  }
+  function turretAtCursor() {
+    return towers.find((t) => !t.hostile && Math.abs(t.x - mouse.x) < 17 && Math.abs(t.y - mouse.y) < 17);
+  }
+  function repairCost(t) {
+    return Math.ceil((1 - t.hp / t.max) * t.spent * 0.4);
+  }
+  function turretUpgradeCost(t) {
+    return Math.round((TURRETS[t.type].cost * 0.8 * t.level) / 5) * 5;
+  }
+  function sellValue(t) {
+    return Math.floor(t.spent * 0.7 * (t.hp / t.max));
+  }
+  // One key does the useful thing: repair a damaged turret, otherwise upgrade it.
+  function improveTurret() {
+    const t = turretAtCursor();
+    if (!t) {
+      announce('POINT AT A TURRET FIRST', 1.2);
+      return;
+    }
+    const repair = t.hp < t.max;
+    if (!repair && t.level >= TURRET_MAX_LEVEL) {
+      announce('TURRET IS MAX LEVEL', 1.2);
+      return;
+    }
+    const cost = repair ? repairCost(t) : turretUpgradeCost(t);
     if (player.scrap < cost) {
       announce('NOT ENOUGH SCRAP', 1.2);
       return;
     }
-    let x = Math.round(mouse.x / 24) * 24,
-      y = Math.round(mouse.y / 24) * 24;
-    if (
-      x < arena.x + 20 ||
-      x > arena.x + arena.w - 20 ||
-      y < arena.y + 20 ||
-      y > arena.y + arena.h - 20 ||
-      dist({ x, y }, player) < 30 ||
-      hitsWall(x, y, 14) ||
-      towers.some((t) => dist(t, { x, y }) < 38)
-    ) {
-      announce('CAN’T BUILD THERE', 1.2);
+    player.scrap -= cost;
+    if (repair) t.hp = t.max;
+    else {
+      t.level++;
+      t.spent += cost;
+      resizeTurret(t);
+    }
+    play(repair ? 'build' : 'perk');
+    particlesAt(t.x, t.y, repair ? '#9fe08a' : '#ffe08a', 10);
+  }
+  function sellTurret() {
+    const t = turretAtCursor();
+    if (!t) return;
+    player.scrap += sellValue(t);
+    towers = towers.filter((other) => other !== t);
+    play('pickup');
+    particlesAt(t.x, t.y, '#f2c65c', 10);
+  }
+
+  // Hired bots come in when a round is cleared. They repair turrets with the player's scrap,
+  // fetch loose scrap, and leave when the next round starts.
+  function botPrice() {
+    return BOT.cost * (bots.length + 1);
+  }
+  function botsWelcome() {
+    return (phase === 'break' || phase === 'boss') && enemies.length === 0;
+  }
+  function hireBot() {
+    if (lockedTool(BOT)) return;
+    if (bots.length >= BOT.max) {
+      announce('ONLY ' + BOT.max + ' BOTS FOR HIRE', 1.2);
       return;
     }
-    player.scrap -= cost;
-    towers.push({ x, y, type: build, fire: 0, angle: 0 });
+    const price = botPrice();
+    if (player.scrap < price) {
+      announce('NOT ENOUGH SCRAP', 1.2);
+      return;
+    }
+    player.scrap -= price;
+    bots.push({ x: 0, y: 0, r: BOT.r, inside: false, step: 0, angle: 0, think: 0, owed: 0 });
     play('build');
-    particlesAt(x, y, '#f1bc72', 10);
-    build = 0;
+    announce('REPAIR BOT HIRED  /  COMES BETWEEN ROUNDS', 2);
+  }
+  function enterRoom(b) {
+    let door;
+    do door = sidePoint(Math.floor(rand(0, 4)), rand(0.1, 0.9));
+    while (hitsWall(door.x, door.y, b.r));
+    Object.assign(b, door, { door, inside: true, goal: null, field: null, think: 0, owed: 0 });
+  }
+  // A turret needs work once it is clearly damaged; a bot that has started finishes the job.
+  function needsRepair(b, t) {
+    return !t.hostile && t.hp < t.max * (t === b.goal ? 1 : 0.9);
+  }
+  function pickBotGoal(b) {
+    if (!botsWelcome()) return b.door;
+    // Two bots never share a job.
+    const free = (goal) => !bots.some((other) => other !== b && other.goal === goal);
+    let goal = null,
+      best = Infinity;
+    if (player.scrap >= 1)
+      for (const t of towers) {
+        if (!needsRepair(b, t) || !free(t)) continue;
+        // Badly damaged and close comes first. Sticking to the current job avoids running back and forth.
+        const score = t.hp / t.max + dist(b, t) / 900 - (t === b.goal ? 0.3 : 0);
+        if (score >= best) continue;
+        best = score;
+        goal = t;
+      }
+    if (goal) return goal;
+    for (const p of pickups) {
+      if (p.life <= 0 || !free(p) || hitsWall(p.x, p.y, 1)) continue;
+      const score = dist(b, p) - (p === b.goal ? 40 : 0);
+      if (score >= best) continue;
+      best = score;
+      goal = p;
+    }
+    return goal;
+  }
+  function moveBot(b, goal, dt) {
+    b.angle = goal === player ? pathAngle(b) : pathAngle(b, goal, b.field);
+    chase(b, b.angle, BOT.speed, dt);
+    b.step += dt * 12;
+    keepInBounds(b, b.r - 1);
+  }
+  function repairWithBot(b, t, dt) {
+    const healed = Math.min(BOT.healRate * dt, t.max - t.hp);
+    // Same price per health as repairing by hand. Fractions add up until a whole scrap is due.
+    b.owed += (healed / t.max) * t.spent * 0.4;
+    const due = Math.floor(b.owed);
+    if (due > player.scrap) {
+      b.owed = 0;
+      b.think = 0;
+      return;
+    }
+    player.scrap -= due;
+    b.owed -= due;
+    t.hp += healed;
+    b.working = true;
+    b.angle = Math.atan2(t.y - b.y, t.x - b.x);
+    if (Math.random() < dt * 14) particlesAt(t.x, t.y, '#9fe8ff', 1);
+    play('weld');
+  }
+  function updateBots(dt) {
+    for (const b of bots) {
+      if (!b.inside) {
+        if (botsWelcome()) enterRoom(b);
+        else continue;
+      }
+      b.think -= dt;
+      b.working = false;
+      const isTurret = towers.includes(b.goal);
+      if (
+        b.think <= 0 ||
+        (isTurret ? !needsRepair(b, b.goal) : b.goal !== b.door && !pickups.includes(b.goal))
+      ) {
+        b.think = 0.35;
+        b.goal = pickBotGoal(b);
+        b.field = b.goal && !pathClear(b, b.goal, b.r - 2) ? buildField(b.r, [b.goal]) : null;
+      }
+      if (!b.goal) {
+        if (dist(b, player) > 60) moveBot(b, player, dt);
+      } else if (towers.includes(b.goal) && dist(b, b.goal) <= BOT.reach) repairWithBot(b, b.goal, dt);
+      else moveBot(b, b.goal, dt);
+      if (b.goal === b.door && dist(b, b.door) < 8) {
+        b.inside = false;
+        continue;
+      }
+      for (const p of pickups) if (p.life > 0 && dist(p, b) < 18) collect(p);
+    }
+  }
+
+  // At zero health a turret changes sides instead of breaking.
+  function hurtTurret(t, n) {
+    t.hp -= n;
+    // Blink with a gap, so a turret under constant attack does not stay solid white.
+    if (t.hit < -0.25) t.hit = 0.08;
+    play('clank');
+    particlesAt(t.x, t.y, '#c9c2a8', 2);
+    if (t.hp > 0) {
+      if (!t.hostile && t.hp < t.max * 0.6) showHint('fix');
+      return;
+    }
+    t.hostile = !t.hostile;
+    if (t.hostile) showHint('captured');
+    t.hp = t.max * (t.hostile ? 0.6 : 0.5);
+    t.fire = 1.2;
+    particlesAt(t.x, t.y, t.hostile ? '#ff5a3c' : '#9fe08a', 18);
+    play(t.hostile ? 'capture' : 'perk');
+    announce(TURRETS[t.type].name + (t.hostile ? ' CAPTURED  /  SHOOT IT BACK' : ' RECLAIMED'), 2);
+  }
+  function turretStats(t) {
+    const base = TURRETS[t.type];
+    return {
+      damage: base.damage * (1 + (t.level - 1) * 0.4) * (1 + player.perks.engineer * 0.2),
+      range: base.range * (1 + (t.level - 1) * 0.06),
+    };
+  }
+  // Everything a turret may shoot at: zombies and captured turrets, or you and your turrets.
+  function turretFoes(t) {
+    if (t.hostile) return [player, ...towers.filter((other) => !other.hostile)];
+    return [...enemies.filter((e) => !e.dead), ...towers.filter((other) => other.hostile)];
+  }
+  function strike(t, foe, n, options) {
+    const a = Math.atan2(foe.y - t.y, foe.x - t.x);
+    if (foe === player) hurtPlayer(Math.max(4, Math.round(n * 0.45)));
+    else if (enemies.includes(foe)) damage(foe, n, a, { byTurret: true, ...options });
+    else hurtTurret(foe, n * 0.6);
+  }
+  function updateTurrets(dt) {
+    // A copy, because a turret can change sides in the middle of the loop.
+    for (const t of [...towers]) {
+      t.fire -= dt;
+      t.flash -= dt;
+      t.hit -= dt;
+      const base = TURRETS[t.type],
+        { damage: power, range } = turretStats(t),
+        mortar = t.type === 5,
+        foes = turretFoes(t).filter((foe) => dist(t, foe) < range);
+      let target = null,
+        nearest = Infinity;
+      for (const foe of foes) {
+        const d = dist(t, foe);
+        if (d >= nearest || d < (base.minRange || 0) || (!mortar && !pathClear(t, foe))) continue;
+        nearest = d;
+        target = foe;
+        // A captured turret always prefers you.
+        if (foe === player) break;
+      }
+      if (!target) continue;
+      t.angle = Math.atan2(target.y - t.y, target.x - t.x);
+      if (t.fire > 0) continue;
+      t.fire = base.rate;
+      t.flash = 0.08;
+      if (t.type === 1) {
+        play('cannon');
+        const speed = t.hostile ? 260 : 430;
+        bullets.push({
+          x: t.x,
+          y: t.y,
+          vx: Math.cos(t.angle) * speed,
+          vy: Math.sin(t.angle) * speed,
+          damage: t.hostile ? Math.max(4, Math.round(power * 0.45)) : power,
+          life: 1,
+          color: t.hostile ? '#ff6a4c' : '#f7bd78',
+          edge: '#5c1f18',
+          friendly: !t.hostile,
+          byTurret: true,
+          pierce: 0,
+          struck: [],
+        });
+      } else if (t.type === 2) {
+        play('laser');
+        const dx = Math.cos(t.angle),
+          dy = Math.sin(t.angle),
+          reach = Math.min(range, rayToWall(t.x, t.y, dx, dy));
+        // The beam goes through everything on its line.
+        for (const foe of foes) {
+          const along = (foe.x - t.x) * dx + (foe.y - t.y) * dy,
+            aside = Math.abs((foe.x - t.x) * dy - (foe.y - t.y) * dx);
+          if (along > 0 && along < reach + 8 && aside < (foe.r || 12) + 3) strike(t, foe, power);
+        }
+        particles.push({
+          x: t.x,
+          y: t.y,
+          tx: t.x + dx * reach,
+          ty: t.y + dy * reach,
+          life: 0.13,
+          color: t.hostile ? '#ff5a4c' : '#80e4df',
+          beam: true,
+        });
+      } else if (t.type === 3) {
+        play('flame');
+        for (const foe of foes) {
+          const off = Math.atan2(foe.y - t.y, foe.x - t.x) - t.angle;
+          if (Math.cos(off) > 0.88 && pathClear(t, foe)) strike(t, foe, power, { push: 0 });
+        }
+        for (let i = 0; i < 3; i++) {
+          const a = t.angle + rand(-0.35, 0.35),
+            speed = rand(180, 330);
+          particles.push({
+            x: t.x + Math.cos(t.angle) * 18,
+            y: t.y + Math.sin(t.angle) * 18,
+            vx: Math.cos(a) * speed,
+            vy: Math.sin(a) * speed,
+            life: rand(0.2, 0.4),
+            color: ['#ffd27a', '#ff9a3c', '#e8592c'][i],
+            size: rand(4, 8),
+          });
+        }
+      } else if (t.type === 4) {
+        play('frost');
+        for (const foe of foes) {
+          if (!pathClear(t, foe)) continue;
+          strike(t, foe, power, { push: 0 });
+          foe.chill = 1.3;
+        }
+        particles.push({
+          x: t.x,
+          y: t.y,
+          vx: 0,
+          vy: 0,
+          life: 0.25,
+          color: '#a8d8ff',
+          ring: true,
+          radius: range,
+        });
+      } else {
+        play('mortar');
+        shells.push({
+          x: t.x,
+          y: t.y,
+          tx: target.x,
+          ty: target.y,
+          time: 0,
+          damage: power,
+          hostile: t.hostile,
+        });
+      }
+      if (state !== 'playing') return;
+    }
+    if (shells.length) updateShells(dt);
+  }
+  function updateShells(dt) {
+    for (const shell of shells) {
+      shell.time += dt;
+      if (shell.time < SHELL.flight) continue;
+      const spot = { x: shell.tx, y: shell.ty, hostile: shell.hostile };
+      play('explode');
+      shake = Math.max(shake, 4);
+      particlesAt(spot.x, spot.y, '#f0944d', 14);
+      particles.push({
+        x: spot.x,
+        y: spot.y,
+        vx: 0,
+        vy: 0,
+        life: 0.25,
+        color: '#ffbe78',
+        ring: true,
+        radius: SHELL.radius,
+      });
+      for (const foe of turretFoes(spot))
+        if (dist(spot, foe) < SHELL.radius + (foe.r || 0) / 2) strike(spot, foe, shell.damage);
+    }
+    shells = shells.filter((shell) => shell.time < SHELL.flight);
+  }
+  function collect(p) {
+    play('pickup');
+    player.scrap += p.value;
+    p.life = 0;
+    particlesAt(p.x, p.y, '#f2c65c', 4);
   }
   function update(dt) {
     if (state !== 'playing') return;
@@ -1291,12 +2033,14 @@
     player.flash -= dt;
     player.swing -= dt;
     player.inv -= dt;
+    player.chill -= dt;
     updateReload(dt);
     movePlayer(dt);
     updateAmbience(dt);
     player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
     if (mouse.down && !build && player.fire <= 0) fire();
     if (state !== 'playing') return;
+    updateHints(dt);
     updateWave(dt);
     if (state !== 'playing') return;
     updateBlackout(dt);
@@ -1311,6 +2055,7 @@
       e.spawn -= dt;
       e.special -= dt;
       e.scald -= dt;
+      e.chill -= dt;
       const from = { x: e.x, y: e.y };
       moveEnemy(e, Math.atan2(player.y - e.y, player.x - e.x), dist(player, e), dt);
       e.step += dist(from, e) * 0.2;
@@ -1327,63 +2072,16 @@
       }
     }
     separateEnemies();
-    for (const t of towers) {
-      t.fire -= dt;
-      let target = null,
-        best = t.type === 1 ? 220 : 260;
-      for (const e of enemies) {
-        if (e.dead) continue;
-        let d = dist(t, e);
-        if (d < best && pathClear(t, e)) {
-          best = d;
-          target = e;
-        }
-      }
-      if (target) {
-        t.angle = Math.atan2(target.y - t.y, target.x - t.x);
-        if (t.fire <= 0) {
-          t.fire = t.type === 1 ? 0.65 : 1.15;
-          if (t.type === 1)
-            bullets.push({
-              x: t.x,
-              y: t.y,
-              vx: Math.cos(t.angle) * 430,
-              vy: Math.sin(t.angle) * 430,
-              damage: 28,
-              life: 1,
-              color: '#f7bd78',
-              friendly: true,
-              pierce: 0,
-              struck: [],
-            });
-          play(t.type === 1 ? 'cannon' : 'laser');
-          if (t.type === 2) {
-            damage(target, 45, t.angle);
-            particles.push({
-              x: t.x,
-              y: t.y,
-              tx: target.x,
-              ty: target.y,
-              life: 0.13,
-              color: '#80e4df',
-              beam: true,
-            });
-          }
-        }
-      }
-    }
+    updateTurrets(dt);
+    if (state !== 'playing') return;
     updateBullets(dt);
     if (state !== 'playing') return;
     enemies = enemies.filter((e) => !e.dead);
     for (const p of pickups) {
       p.life -= dt;
-      if (dist(p, player) < 25 + player.perks.scrap * 25) {
-        play('pickup');
-        player.scrap += p.value;
-        p.life = 0;
-        particlesAt(p.x, p.y, '#f2c65c', 4);
-      }
+      if (dist(p, player) < 25 + player.perks.scrap * 25) collect(p);
     }
+    updateBots(dt);
     pickups = pickups.filter((p) => p.life > 0);
     for (const p of particles) {
       p.life -= dt;
@@ -1394,14 +2092,16 @@
         p.vy *= 0.96;
       }
     }
-    particles = particles.filter((p) => p.life > 0);
+    particles = particles.filter((p) => p.life > 0).slice(-450);
   }
-  function end(win) {
+  function end() {
     music?.stop();
     state = 'end';
+    build = 0;
     mouse.down = false;
+    const record = saveBest();
     overlay.classList.remove('hidden');
-    overlay.innerHTML = `<div class="intro"><div class="eyebrow">${win ? 'SHIFT COMPLETE' : 'END OF THE LINE'}</div><h2>${win ? 'YOU MADE IT<br><em>OUT ALIVE.</em>' : 'THE BASEMENT<br><em>WON THIS TIME.</em>'}</h2><p>${win ? 'All three floors are clear. That paperwork can wait.' : 'The dead got the better of you on floor 0' + floor + '.'}<br>${kills} hostiles eliminated.</p><button id="restart">CLOCK IN AGAIN <span>→</span></button><div class="intro-foot">PRESS ENTER TO RESTART</div></div>`;
+    overlay.innerHTML = `<div class="intro"><div class="eyebrow">${record ? 'NEW RECORD' : 'END OF THE LINE'}</div><h2>THE BASEMENT<br><em>WON THIS TIME.</em></h2><p>You made it to floor ${pad(floor)}, wave ${pad(wave)}.<br>${kills} hostiles eliminated.</p><button id="restart">CLOCK IN AGAIN <span>→</span></button><div class="intro-foot">PRESS ENTER TO RESTART<br>${bestText()}</div></div>`;
     const restart = document.getElementById('restart');
     restart.before(loadout);
     restart.onclick = reset;
@@ -1551,8 +2251,8 @@
     return art;
   }
   function drawFloor() {
-    ctx.drawImage((floorArt[floor] ??= buildFloorArt(floor - 1)), 0, 0);
-    ctx.fillStyle = floors[floor - 1].palette.stain;
+    ctx.drawImage((floorArt[currentMap().theme] ??= buildFloorArt((floor - 1) % floors.length)), 0, 0);
+    ctx.fillStyle = currentMap().palette.stain;
     for (const d of decals) {
       ctx.beginPath();
       ctx.ellipse(d.x, d.y, d.r, d.r * 0.6, 0, 0, 7);
@@ -1560,7 +2260,7 @@
       ctx.fillRect(d.x + d.r * 0.8, d.y - d.r * 0.5, 4, 3);
       ctx.fillRect(d.x - d.r * 1.2, d.y + d.r * 0.3, 5, 4);
     }
-    if (floors[floor - 1].theme === 'drain') drawRipples();
+    if (currentMap().theme === 'drain') drawRipples();
   }
   function drawRipples() {
     ctx.strokeStyle = '#a5d6bc';
@@ -1597,7 +2297,7 @@
     ctx.fill();
   }
   function enemyScale(e) {
-    return e.type === 'boss' ? 1.8 : e.type === 'sprinter' ? 0.85 : 1;
+    return e.type === 'boss' ? 1.8 : e.type === 'brute' ? 1.3 : e.type === 'sprinter' ? 0.85 : 1;
   }
   // Runs draw() inside the enemy's current walking pose, so body and glowing eyes stay aligned.
   function posed(e, draw) {
@@ -1622,6 +2322,7 @@
     let skin = e.hit > 0 ? '#fff1c8' : '#a8b689',
       c = e.hit > 0 ? '#f1e4be' : enemyTypes[e.type].color;
     if ((e.windup > 0 || e.fuse > 0) && Math.floor(timer * 14) % 2) c = '#ffe2a0';
+    else if (e.chill > 0 && e.hit <= 0) c = '#8fb8d8';
     const parts = [
       [-8, 9, 6, 6 + Math.min(0, stride), '#303d30'],
       [2, 9, 6, 6 - Math.max(0, stride), '#303d30'],
@@ -1636,6 +2337,8 @@
       [3 + look, -9, 4, 3, '#4a1f1a'],
     ];
     if (e.type === 'exploder') parts.push([-12, -3, 24, 12, c]);
+    if (e.type === 'brute')
+      parts.push([-13, -10, 26, 8, '#46545e'], [-9, -16, 18, 5, '#d9a441'], [-11, -12, 22, 2, '#d9a441']);
     if (e.type === 'boss') parts.push([-10, -16, 20, 4, '#483b34'], [-6, -20, 12, 4, '#6d5040']);
     posed(e, () => drawParts(parts));
   }
@@ -1717,23 +2420,145 @@
     if (!aimingUp) drawWeapon();
     ctx.restore();
   }
-  function drawTower(t) {
-    const cannon = t.type === 1,
-      kick = towerFlash(t) ? -4 : 0;
-    drawShadow(t.x, t.y + 12, 18);
+  function drawTurret(t) {
+    const base = TURRETS[t.type],
+      kick = t.flash > 0 ? -4 : 0,
+      body = t.hit > 0 ? '#fff1c8' : t.hostile ? '#8c2f26' : base.color,
+      barrel = t.hostile ? '#e0705c' : base.barrel;
+    drawShadow(t.x, t.y + 12, 17);
     ctx.save();
     ctx.translate(t.x, t.y);
     drawParts([
-      [-14, -14, 28, 28, '#2c3a36'],
-      [-10, -10, 20, 20, cannon ? '#a78354' : '#478d88'],
+      [-14, -14, 28, 28, t.hostile ? '#3a1a17' : '#2c3a36'],
+      [-10, -10, 20, 20, body],
     ]);
-    ctx.rotate(t.angle);
-    drawParts([[kick, -4, 21, 8, cannon ? '#d3ba83' : '#9ce4d9']]);
+    if (t.type === 4) {
+      drawParts([
+        [-3, -12, 6, 24, barrel],
+        [-12, -3, 24, 6, barrel],
+      ]);
+    } else if (t.type === 5) {
+      drawParts([
+        [-8, -8 + kick / 2, 16, 14, barrel],
+        [-5, -5 + kick / 2, 10, 8, '#171d18'],
+      ]);
+    } else {
+      ctx.rotate(t.angle);
+      if (t.type === 3)
+        drawParts([
+          [kick / 2, -6, 14, 12, '#5c3226'],
+          [12 + kick / 2, -4, 9, 8, barrel],
+        ]);
+      else drawParts([[kick, t.type === 2 ? -3 : -4, 21, t.type === 2 ? 6 : 8, barrel]]);
+    }
     ctx.restore();
-    rect(t.x - 4, t.y - 4, 8, 8, '#34423a');
+    if (t.type < 3) rect(t.x - 4, t.y - 4, 8, 8, '#34423a');
+    for (let i = 0; i < t.level; i++) rect(t.x - 12 + i * 5, t.y + 10, 4, 3, '#ffd86b');
   }
-  function towerFlash(t) {
-    return t.fire > (t.type === 1 ? 0.65 : 1.15) - 0.08;
+  function drawBot(b) {
+    const body = '#d9b45a',
+      look = Math.round(Math.cos(b.angle) * 3),
+      tread = Math.floor(b.step) % 2,
+      arm = b.working ? Math.round(Math.sin(last / 40) * 2) : 0,
+      side = Math.cos(b.angle) < 0 ? -1 : 1;
+    drawShadow(b.x, b.y + 10, 12);
+    ctx.save();
+    ctx.translate(Math.round(b.x), Math.round(b.y));
+    drawParts([
+      [-10, 5, 20, 6, '#2b3235'],
+      [-8 + tread * 2, 7, 3, 2, '#77837c'],
+      [2 + tread * 2, 7, 3, 2, '#77837c'],
+      [side > 0 ? 8 : -14, -2 + arm, 6, 4, '#9da999'],
+      [-8, -7, 16, 12, body],
+      [-5, -5, 10, 5, '#1b2a2c'],
+      [-1, -13, 2, 6, '#77837c'],
+    ]);
+    ctx.restore();
+    rect(b.x - 2 + look, b.y - 4, 4, 3, '#7ff0e0');
+  }
+  // Drawn above the darkness, so you can always find your bots.
+  function drawBotStatus(b) {
+    const blink = b.working ? Math.sin(last / 60) > 0 : Math.sin(last / 400) > 0;
+    rect(b.x - 2, b.y - 16, 4, 4, blink ? '#7ff0e0' : '#2f6b66');
+    if (b.working && b.goal) {
+      ctx.globalAlpha = 0.4 + Math.random() * 0.4;
+      ctx.strokeStyle = '#9fe8ff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(b.x, b.y);
+      ctx.lineTo((b.x + b.goal.x) / 2 + rand(-4, 4), (b.y + b.goal.y) / 2 + rand(-4, 4));
+      ctx.lineTo(b.goal.x, b.goal.y);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+  function drawTurretStatus(t) {
+    if (t.hostile) {
+      const blink = Math.sin(last / 130) > 0 ? '#ff5a3c' : '#a32c1e';
+      rect(t.x - 2, t.y - 32, 4, 8, blink);
+      rect(t.x - 2, t.y - 22, 4, 3, blink);
+    }
+    if (t.hp >= t.max && !t.hostile) return;
+    rect(t.x - 15, t.y - 19, 30, 5, '#0a0e0c');
+    rect(t.x - 14, t.y - 18, 28 * clamp(t.hp / t.max, 0, 1), 3, t.hostile ? '#ff5a3c' : '#8fd18a');
+  }
+  function drawShell(shell) {
+    const k = shell.time / SHELL.flight,
+      x = shell.x + (shell.tx - shell.x) * k,
+      y = shell.y + (shell.ty - shell.y) * k;
+    ctx.strokeStyle = shell.hostile ? '#ff5a3c' : '#ffd27a';
+    ctx.globalAlpha = 0.25 + k * 0.5;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(
+      shell.tx,
+      shell.ty,
+      SHELL.radius * (1 - k * 0.4),
+      SHELL.radius * 0.6 * (1 - k * 0.4),
+      0,
+      0,
+      7,
+    );
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    rect(x - 4, y - 4 - Math.sin(k * Math.PI) * 90, 8, 8, '#ffe0a0');
+  }
+  function drawRange(x, y, r, color) {
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.4;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 7);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  function drawBuildHelp() {
+    if (state !== 'playing') return;
+    const hovered = turretAtCursor();
+    if (hovered) {
+      drawRange(hovered.x, hovered.y, turretStats(hovered).range, '#ffd86b');
+      const damaged = hovered.hp < hovered.max,
+        action = damaged
+          ? 'F  REPAIR ' + repairCost(hovered)
+          : hovered.level >= TURRET_MAX_LEVEL
+            ? 'MAX LEVEL'
+            : 'F  UPGRADE ' + turretUpgradeCost(hovered),
+        x = clamp(hovered.x, 110, W - 110),
+        y = hovered.y > 140 ? hovered.y - 66 : hovered.y + 26;
+      rect(x - 85, y, 170, 36, '#141b16ee');
+      text(TURRETS[hovered.type].name + ' LV ' + hovered.level, x, y + 14, 11, '#f0ebd6', 'center');
+      text(action + '   X  SELL ' + sellValue(hovered), x, y + 28, 10, '#f5c27e', 'center');
+    }
+    if (!build) return;
+    const tile = turretTile(mouse.x, mouse.y);
+    if (!hovered) {
+      const color = canBuildAt(tile) && player.scrap >= turretPrice(build) ? '#9fe08a' : '#ff5a3c';
+      ctx.globalAlpha = 0.4;
+      rect(tile.x - 16, tile.y - 16, 32, 32, color);
+      ctx.globalAlpha = 1;
+      drawRange(tile.x, tile.y, TURRETS[build].range, color);
+    }
+    text('HOLD AND DRAG TO BUILD  ·  RIGHT CLICK OR ESC TO STOP', W / 2, 541, 12, '#f3d09a', 'center');
   }
 
   // Lighting: a dark sheet covers the room, every light rubs a hole in it, then adds its own color.
@@ -1800,7 +2625,7 @@
   function collectLights() {
     const lights = [],
       add = (x, y, r, color, power, tint) => lights.push({ x, y, r, color, power, tint });
-    const { lamps, palette } = floors[floor - 1];
+    const { lamps, palette } = currentMap();
     const lit = lampPower();
     lamps.forEach(([x, y], i) => {
       const flicker = lit * 0.92 + Math.sin(last / 90 + i * 5) * 0.03 + Math.sin(last / 730 + i * 2) * 0.05;
@@ -1821,18 +2646,24 @@
         );
       }
     }
-    floors[floor - 1].vents.forEach(([x, y], i) => {
+    currentMap().vents.forEach(([x, y], i) => {
       if (ventState(i) === 'warn') add(x, y, 62, '#ff5a2c', 0.8, 0.5);
       if (ventState(i) === 'burst') add(x, y, 85, '#ffe0c0', 0.8, 0.3);
     });
+    // Many turrets share the glow, or a big group firing together would flash the whole screen.
+    const share = Math.min(1, 4 / towers.length);
     for (const t of towers) {
-      const firing = towerFlash(t);
-      add(t.x, t.y, firing ? 110 : 60, t.type === 1 ? '#ffc46b' : '#6fe8e0', 0.55, firing ? 0.35 : 0.12);
+      const firing = t.flash > 0,
+        tint = t.hostile ? 0.4 : (firing ? 0.28 : 0.12) * share;
+      add(t.x, t.y, firing ? 58 + 42 * share : 58, t.hostile ? '#ff4a34' : TURRETS[t.type].light, 0.55, tint);
     }
+    for (const b of bots)
+      if (b.inside) add(b.x, b.y, b.working ? 60 : 42, '#7ff0e0', 0.55, b.working ? 0.25 : 0.1);
+    for (const shell of shells) add(shell.tx, shell.ty, 50, shell.hostile ? '#ff4a34' : '#ffd27a', 0.5, 0.2);
     for (const p of pickups) add(p.x, p.y, 28, '#ffcb5c', 0.6, 0.35);
     for (const b of bullets)
       if (b.friendly) add(b.x, b.y, 24, b.color, 0.4, 0.3);
-      else add(b.x, b.y, 42, '#a8ff4d', 0.65, 0.4);
+      else add(b.x, b.y, 42, b.color, 0.65, 0.4);
     for (const p of particles) {
       if (p.ring) add(p.x, p.y, 210, '#ff9447', p.life / 0.25, (0.6 * p.life) / 0.25);
       if (p.beam) {
@@ -1877,7 +2708,7 @@
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 1;
     g.clearRect(0, 0, W, H);
-    g.fillStyle = floors[floor - 1].palette.dark;
+    g.fillStyle = currentMap().palette.dark;
     g.fillRect(0, 0, W, H);
     // In a blackout the room goes almost fully black.
     g.globalAlpha = (1 - lampPower()) * 0.6;
@@ -1916,7 +2747,7 @@
       ctx.strokeStyle = p.color;
       ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, BLAST.radius * (1 - (p.life / 0.25) * 0.6), 0, 7);
+      ctx.arc(p.x, p.y, (p.radius || BLAST.radius) * (1 - (p.life / 0.25) * 0.6), 0, 7);
       ctx.stroke();
     } else rect(p.x, p.y, p.size, p.size, p.color);
   }
@@ -1953,15 +2784,18 @@
       rect(p.x - 3, p.y - 3, 6, 6, '#f2c66e');
       rect(p.x - 1, p.y - 4, 2, 8, '#fff0ab');
     }
-    for (const t of towers) drawTower(t);
+    for (const t of towers) drawTurret(t);
     // Lower on screen means closer to the viewer, so draw from top to bottom.
-    const figures = player ? [...enemies, player] : [...enemies];
+    const figures = player ? [...enemies, ...bots.filter((b) => b.inside), player] : [...enemies];
     figures.sort((a, b) => a.y - b.y);
-    for (const f of figures) f === player ? drawPlayer() : drawEnemy(f);
+    for (const f of figures) f === player ? drawPlayer() : bots.includes(f) ? drawBot(f) : drawEnemy(f);
     drawLighting();
     for (const e of enemies) drawEnemyGlow(e);
     for (const e of enemies) drawHealthBar(e);
-    if (floors[floor - 1].theme === 'boiler') drawEmbers();
+    for (const t of towers) drawTurretStatus(t);
+    for (const b of bots) if (b.inside) drawBotStatus(b);
+    for (const shell of shells) drawShell(shell);
+    if (currentMap().theme === 'boiler') drawEmbers();
     for (const b of bullets) {
       if (b.friendly) {
         ctx.save();
@@ -1971,18 +2805,13 @@
         rect(-3, -2, 7, 4, b.color);
         ctx.restore();
       } else {
-        rect(b.x - 6, b.y - 6, 12, 12, '#4e6b2c');
+        rect(b.x - 6, b.y - 6, 12, 12, b.edge);
         rect(b.x - 4, b.y - 4, 8, 8, b.color);
       }
     }
     for (const p of particles) drawParticle(p);
     if (player) drawDanger();
-    if (build && state === 'playing') {
-      ctx.globalAlpha = 0.6;
-      rect(mouse.x - 14, mouse.y - 14, 28, 28, build === 1 ? '#e8bf80' : '#7de4df');
-      ctx.globalAlpha = 1;
-      text('CLICK TO PLACE  ·  ESC TO CANCEL', W / 2, arena.y + 25, 12, '#f3d09a', 'center');
-    }
+    if (player) drawBuildHelp();
     ctx.restore();
     if (!player) return;
     rect(0, 0, W, 62, '#1b241e');
@@ -1996,29 +2825,30 @@
     rect(45, 44, 125, 5, '#354136');
     rect(45, 44, 125 * dashReady, 5, dashReady === 1 ? '#8fc9d6' : '#557680');
     text('DASH', 178, 51, 9, dashReady === 1 ? '#8fc9d6' : '#7d8a80');
-    text('FLOOR 0' + floor, 300, 22, 11, '#e3a65e');
-    text(floors[floor - 1].name, 300, 40, 13, '#e8e4d1');
+    text('FLOOR ' + pad(floor), 300, 22, 11, '#e3a65e');
+    if (mutations.length) text(mutations.map((m) => m.name).join(' + '), 300, 53, 9, '#ff7a5c');
+    text(currentMap().name, 300, 40, 13, '#e8e4d1');
     text(
       phase === 'bossfight'
         ? 'BOSS FIGHT'
-        : phase === 'break'
-          ? 'NEXT WAVE IN ' + Math.ceil(phaseTimer)
+        : phase === 'break' || phase === 'boss'
+          ? (phase === 'boss' ? 'BOSS IN ' : 'NEXT WAVE IN ') + Math.ceil(phaseTimer)
           : phase === 'transition'
             ? 'NEXT FLOOR IN ' + Math.ceil(phaseTimer)
-            : 'WAVE 0' + wave + ' / 03',
-      570,
+            : 'WAVE ' + pad(wave) + ' / 03',
+      610,
       34,
       12,
       '#d4d7c3',
       'center',
     );
-    if (phase === 'break' || phase === 'transition')
-      text('ENTER TO START NOW', 570, 50, 9, '#e3a65e', 'center');
-    if (phase === 'wave') {
+    if (phase === 'break' || phase === 'boss' || phase === 'transition')
+      text('ENTER TO START NOW', 610, 50, 9, '#e3a65e', 'center');
+    if (phase === 'wave' && waveTimer < Infinity) {
       const left = Math.max(0, Math.ceil(waveTimer));
       text(
         (wave < 3 ? 'NEXT WAVE IN ' : 'BOSS IN ') + left,
-        570,
+        610,
         50,
         10,
         left <= 10 ? '#ff6a4c' : '#e3a65e',
@@ -2042,9 +2872,17 @@
         player.reload > 0 || ammo <= weapons[weapon].mag / 4 ? '#ff7a5c' : '#f5c27e',
       );
     }
-    text('E UPGRADE / ' + (weaponLevels[weapon] >= 5 ? 'MAX' : upgradeCost()), 290, 582, 10, '#e9a963');
-    text('1 CANNON / 60', 450, 582, 10, build === 1 ? '#f5c27e' : '#b8c2ac');
-    text('2 LASER / 100', 640, 582, 10, build === 2 ? '#9be7df' : '#b8c2ac');
+    // Tools appear in the bar once they are unlocked.
+    if (unlocked(GUN_UPGRADE)) text('E UPGRADE / ' + upgradeCost(), 290, 582, 10, '#e9a963');
+    for (let type = 1; type < TURRETS.length; type++) {
+      if (!unlocked(TURRETS[type])) continue;
+      const x = 396 + (type - 1) * 77,
+        price = turretPrice(type);
+      if (build === type) rect(x - 5, 566, 74, 24, '#39463a');
+      text(type + ' ' + TURRETS[type].name, x, 577, 10, build === type ? '#f5c27e' : '#b8c2ac');
+      text('◆ ' + price, x + 12, 588, 9, player.scrap >= price ? '#efc477' : '#7d6a5c');
+    }
+    if (unlocked(BOT)) drawBotOffer();
     text('KILLS ' + kills, 920, 582, 11, '#96a18e', 'right');
     if (messageTime > 0) {
       ctx.globalAlpha = Math.min(1, messageTime * 2);
@@ -2052,12 +2890,48 @@
       text(message, W / 2, 119, 14, '#f0cb8b', 'center');
       ctx.globalAlpha = 1;
     }
+    if (hint && state === 'playing') drawHint();
     if (state === 'perk') drawPerks();
     if (state === 'paused') {
       rect(0, 0, W, H, '#101712bb');
-      text('PAUSED', W / 2, H / 2, 30, '#f1e9d1', 'center');
-      text('PRESS ESC TO RESUME', W / 2, H / 2 + 30, 12, '#b7c0ad', 'center');
+      text('PAUSED', W / 2, 130, 30, '#f1e9d1', 'center');
+      text('PRESS ESC TO RESUME', W / 2, 158, 12, '#b7c0ad', 'center');
+      [
+        ['W A S D', 'MOVE'],
+        ['MOUSE', 'AIM AND SHOOT'],
+        ['SPACE', 'DASH'],
+        ['Q', 'CHANGE WEAPON'],
+        ['R', 'RELOAD EARLY'],
+        ['E', 'UPGRADE THIS WEAPON'],
+        ['1 - 5', 'BUILD TURRETS, CLICK OR DRAG'],
+        ['F', 'FIX OR LEVEL UP THE TURRET YOU POINT AT'],
+        ['X', 'SELL THE TURRET YOU POINT AT'],
+        ['6', 'HIRE A REPAIR BOT'],
+        ['ENTER', 'START THE NEXT ROUND NOW'],
+        ['M', 'SOUND ON OR OFF'],
+      ].forEach(([key, use], i) => {
+        text(key, 400, 205 + i * 25, 13, '#f5c27e', 'right');
+        text(use, 425, 205 + i * 25, 13, '#dddcc4');
+      });
     }
+  }
+  function drawBotOffer() {
+    const botsFull = bots.length >= BOT.max;
+    text('6 BOT ' + bots.length + '/' + BOT.max, 781, 577, 10, '#b8c2ac');
+    text(
+      botsFull ? 'MAX' : '◆ ' + botPrice(),
+      793,
+      588,
+      9,
+      !botsFull && player.scrap >= botPrice() ? '#efc477' : '#7d6a5c',
+    );
+  }
+  function drawHint() {
+    const s = HINTS[hint.id].text,
+      width = s.length * 9 + 36;
+    rect(W / 2 - width / 2 - 2, 476, width + 4, 38, hint.done ? '#9fe08a' : '#e99951');
+    rect(W / 2 - width / 2, 478, width, 34, '#141b16');
+    text(s, W / 2, 500, 14, hint.done ? '#9fe08a' : '#f0ebd6', 'center');
   }
   function drawPerks() {
     rect(0, 0, W, H, '#101712cc');
@@ -2073,7 +2947,7 @@
       text(perk.name, center, c.y + 75, 17, '#f0ebd6', 'center');
       perk.text.forEach((line, n) => text(line, center, c.y + 107 + n * 18, 12, '#b8c2ac', 'center'));
       text(
-        'LEVEL ' + (player.perks[perk.id] + 1) + ' / ' + perk.max,
+        perk.bonus ? 'BONUS' : 'LEVEL ' + (player.perks[perk.id] + 1) + ' / ' + perk.max,
         center,
         c.y + 168,
         10,
@@ -2104,7 +2978,15 @@
     mouse.x = ((e.clientX - r.left) * W) / r.width;
     mouse.y = ((e.clientY - r.top) * H) / r.height;
   }
-  canvas.addEventListener('mousemove', coords);
+  canvas.addEventListener('mousemove', (e) => {
+    const from = { x: mouse.x, y: mouse.y };
+    coords(e);
+    if (build && mouse.down && state === 'playing') buildAlong(from, mouse);
+  });
+  canvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    build = 0;
+  });
   canvas.addEventListener('mousedown', (e) => {
     coords(e);
     if (e.button === 0 && state === 'perk') {
@@ -2112,8 +2994,8 @@
       return;
     }
     if (e.button === 0 && state === 'playing') {
-      if (build) place();
-      else mouse.down = true;
+      mouse.down = true;
+      if (build) tryBuild(mouse.x, mouse.y);
     }
   });
   window.addEventListener('mouseup', () => (mouse.down = false));
@@ -2140,7 +3022,7 @@
       } else if (state === 'playing') skipBreak();
     }
     if (k === ' ' && state === 'playing') dash();
-    if (state === 'perk' && '123'.includes(k)) {
+    if (state === 'perk' && k.length === 1 && '123'.includes(k)) {
       choosePerk(Number(k) - 1);
       return;
     }
@@ -2154,7 +3036,10 @@
     }
     if (k === 'r' && state === 'playing') startReload();
     if (k === 'e' && state === 'playing') upgradeWeapon();
-    if ((k === '1' || k === '2') && state === 'playing') {
+    if (k === 'f' && state === 'playing') improveTurret();
+    if (k === 'x' && state === 'playing') sellTurret();
+    if (k === '6' && state === 'playing') hireBot();
+    if (k.length === 1 && '12345'.includes(k) && state === 'playing' && !lockedTool(TURRETS[k])) {
       build = build === Number(k) ? 0 : Number(k);
       mouse.down = false;
     }
@@ -2166,6 +3051,7 @@
   });
   window.addEventListener('keyup', (e) => (keys[e.key.toLowerCase()] = false));
   start.onclick = reset;
+  if (best) document.getElementById('best').textContent = bestText();
   drawFloor();
   requestAnimationFrame(loop);
 })();
