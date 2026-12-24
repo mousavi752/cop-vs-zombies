@@ -43,9 +43,70 @@
     { name: 'BAT', rate: 0.48, damage: 42, speed: 0, color: '#e8d2a0' },
   ];
   const floors = [
-    { name: 'THE HOLDING CELLS', boss: 'THE WARDEN', color: '#b18a57' },
-    { name: 'THE DRAINAGE', boss: 'THE BLOATER', color: '#739c79' },
-    { name: 'THE BOILER ROOM', boss: 'THE UNDERTAKER', color: '#c47857' },
+    {
+      name: 'THE HOLDING CELLS',
+      boss: 'THE WARDEN',
+      theme: 'cells',
+      lamps: [
+        [200, 200],
+        [480, 410],
+        [770, 190],
+      ],
+      palette: {
+        tiles: ['#4b5864', '#46525d', '#424d58'],
+        grout: '#2b333b',
+        edge: '#586673',
+        wall: '#232b33',
+        trim: '#5d6f7d',
+        light: '#8ea3b3',
+        stain: '#1c2a1eaa',
+        dark: '#060a14d6',
+        lamp: '#a9c8ff',
+      },
+    },
+    {
+      name: 'THE DRAINAGE',
+      boss: 'THE BLOATER',
+      theme: 'drain',
+      lamps: [
+        [170, 390],
+        [480, 190],
+        [800, 400],
+      ],
+      palette: {
+        tiles: ['#465c49', '#415643', '#3c503f'],
+        grout: '#26352a',
+        edge: '#526b54',
+        wall: '#1d2c23',
+        trim: '#4d6b55',
+        light: '#86ab86',
+        stain: '#16261aaa',
+        dark: '#040f0ad6',
+        lamp: '#a6f08c',
+      },
+    },
+    {
+      name: 'THE BOILER ROOM',
+      boss: 'THE UNDERTAKER',
+      theme: 'boiler',
+      lamps: [
+        [191, 95],
+        [515, 95],
+        [839, 95],
+        [480, 430],
+      ],
+      palette: {
+        tiles: ['#614a3e', '#5a4439', '#533e34'],
+        grout: '#33241e',
+        edge: '#70574a',
+        wall: '#2b1c17',
+        trim: '#7d5340',
+        light: '#b9805c',
+        stain: '#1f1a12aa',
+        dark: '#120704d2',
+        lamp: '#ff9550',
+      },
+    },
   ];
   const enemyTypes = {
     normal: { hp: 68, speed: 37, damage: 12, r: 14, scrap: 10, color: '#778c66' },
@@ -72,6 +133,11 @@
   const rand = (a, b) => a + Math.random() * (b - a),
     clamp = (n, a, b) => Math.max(a, Math.min(b, n)),
     dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const SWING_TIME = 0.16;
+  const puddles = Array.from({ length: 7 }, (_, i) => ({
+    ...floorSpot(i + 200),
+    r: 24 + scatter(i + 300) * 26,
+  }));
   function reset() {
     startAudio();
     const selected = loadout.querySelector('input:checked');
@@ -88,6 +154,9 @@
       angle: 0,
       step: 0,
       dash: 0,
+      flash: 0,
+      swing: 0,
+      moving: false,
       dashCooldown: 0,
       dashAngle: 0,
       perks: Object.fromEntries(perks.map((p) => [p.id, 0])),
@@ -337,7 +406,8 @@
     }
     player.x = clamp(player.x + vx * dt, arena.x + 12, arena.x + arena.w - 12);
     player.y = clamp(player.y + vy * dt, arena.y + 12, arena.y + arena.h - 12);
-    if (dx || dy) player.step += dt * 10;
+    player.moving = Boolean(dx || dy);
+    if (player.moving) player.step += dt * 11;
   }
 
   function waveStrength() {
@@ -372,6 +442,7 @@
       lunge: 0,
       lungeAngle: 0,
       fuse: 0,
+      step: rand(0, 6),
     };
   }
   // Spitters join from wave 2 and exploders from wave 3, so each threat is met on its own first.
@@ -446,6 +517,7 @@
     play(w.name.toLowerCase());
     let a = player.angle;
     if (weapon === 2) {
+      player.swing = SWING_TIME;
       let hit = false;
       for (const e of enemies) {
         let d = dist(player, e),
@@ -459,6 +531,7 @@
       particlesAt(player.x + Math.cos(a) * 39, player.y + Math.sin(a) * 39, '#e7d0a1', hit ? 8 : 3);
       return;
     }
+    player.flash = 0.06;
     a += rand(weapon === 1 ? -0.1 : -0.025, weapon === 1 ? 0.1 : 0.025);
     bullets.push({
       x: player.x + Math.cos(a) * 20,
@@ -672,6 +745,8 @@
     timer += dt;
     messageTime -= dt;
     player.fire -= dt;
+    player.flash -= dt;
+    player.swing -= dt;
     player.inv -= dt;
     movePlayer(dt);
     updateAmbience(dt);
@@ -742,7 +817,9 @@
       e.attack -= dt;
       e.spawn -= dt;
       e.special -= dt;
+      const from = { x: e.x, y: e.y };
       moveEnemy(e, Math.atan2(player.y - e.y, player.x - e.x), dist(player, e), dt);
+      e.step += dist(from, e) * 0.2;
       if (state !== 'playing') return;
       if (e.dead) continue;
       if (e.type !== 'exploder' && dist(player, e) < e.r + 15 && e.attack <= 0) {
@@ -845,90 +922,444 @@
     ctx.fillText(s, x, y);
     ctx.textAlign = 'left';
   }
-  function drawFloor() {
-    rect(0, 0, W, H, '#151c18');
-    rect(arena.x - 8, arena.y - 8, arena.w + 16, arena.h + 16, '#111713');
-    rect(arena.x, arena.y, arena.w, arena.h, '#343c30');
+  // Each floor's static art is drawn once and reused, since it never changes during play.
+  const floorArt = {};
+  function newCanvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+  // Repeatable pseudo-random number in 0..1, so a floor looks the same every time.
+  function scatter(n) {
+    const v = Math.sin(n * 127.1) * 43758.5453;
+    return v - Math.floor(v);
+  }
+  function floorSpot(n) {
+    return {
+      x: arena.x + 40 + scatter(n) * (arena.w - 80),
+      y: arena.y + 50 + scatter(n + 50) * (arena.h - 100),
+    };
+  }
+  function buildFloorArt(index) {
+    const art = newCanvas(W, H),
+      g = art.getContext('2d'),
+      { theme, palette } = floors[index];
+    const box = (x, y, w, h, c) => {
+      g.fillStyle = c;
+      g.fillRect(Math.round(x), Math.round(y), w, h);
+    };
+    const oval = (x, y, rx, ry, c) => {
+      g.fillStyle = c;
+      g.beginPath();
+      g.ellipse(x, y, rx, ry, 0, 0, 7);
+      g.fill();
+    };
+    box(0, 0, W, H, '#0b0e0d');
+    g.save();
+    g.beginPath();
+    g.rect(arena.x, arena.y - 8, arena.w, arena.h + 8);
+    g.clip();
+    box(arena.x, arena.y, arena.w, arena.h, palette.grout);
     for (let y = arena.y; y < arena.y + arena.h; y += 32)
       for (let x = arena.x; x < arena.x + arena.w; x += 32) {
-        let v = (x * 7 + y * 13) % 11;
-        rect(x, y, 31, 31, v < 3 ? '#3b4335' : v < 6 ? '#384033' : '#363e32');
-        if (v === 2) rect(x + 5, y + 22, 9, 2, '#30392e');
-        if (v === 4) rect(x + 22, y + 7, 2, 5, '#465041');
+        const v = (x * 7 + y * 13) % 11;
+        box(x, y, 31, 31, palette.tiles[v < 3 ? 0 : v < 6 ? 1 : 2]);
+        box(x, y, 31, 1, palette.edge);
+        if (v === 2) box(x + 5, y + 22, 9, 2, palette.grout);
+        if (v === 4) {
+          box(x + 20, y + 7, 2, 6, palette.grout);
+          box(x + 22, y + 12, 5, 2, palette.grout);
+        }
       }
-    rect(arena.x, arena.y, arena.w, 8, '#202a22');
-    rect(arena.x, arena.y + arena.h - 8, arena.w, 8, '#202a22');
-    for (let x = 50; x < 920; x += 108) {
-      rect(x, 72, 48, 5, '#647052');
-      rect(x, 74, 20, 2, '#89926d');
+    if (theme === 'cells')
+      for (let i = 0; i < 9; i++) {
+        const { x, y } = floorSpot(i + 1);
+        for (let n = 0; n < 5; n++) box(x + n * 6, y, 2, 14, '#59656f');
+        box(x - 2, y + 9, 32, 2, '#59656f');
+      }
+    if (theme === 'drain')
+      for (const { x, y, r } of puddles) {
+        oval(x, y, r, r * 0.55, '#24463d');
+        oval(x, y, r * 0.86, r * 0.44, '#2f5b4d');
+        oval(x - r * 0.25, y - r * 0.15, r * 0.3, r * 0.07, '#6fa088');
+      }
+    if (theme === 'boiler')
+      for (let i = 0; i < 10; i++) {
+        let { x, y } = floorSpot(i + 90);
+        for (let n = 0; n < 7; n++) {
+          box(x, y, 7, 3, '#7c3320');
+          box(x + 1, y + 1, 5, 1, '#f08a3c');
+          x += 6;
+          y += scatter(i * 9 + n) > 0.5 ? 3 : -3;
+        }
+      }
+    // Back wall and its fittings stay inside the strip the player cannot reach.
+    box(arena.x, arena.y - 8, arena.w, 20, palette.wall);
+    box(arena.x, arena.y + 11, arena.w, 2, palette.trim);
+    for (let x = 60; x < 920; x += 108) {
+      if (theme === 'cells') {
+        box(x, 63, 52, 17, '#0d1115');
+        for (let i = 0; i < 8; i++) box(x + 2 + i * 7, 63, 2, 17, palette.light);
+      } else if (theme === 'drain') {
+        box(x - 40, 67, 108, 7, palette.trim);
+        box(x - 40, 68, 108, 2, palette.light);
+        box(x + 10, 64, 8, 13, palette.light);
+      } else {
+        box(x, 63, 46, 17, '#1b100c');
+        box(x + 4, 66, 38, 12, '#e8692c');
+        box(x + 8, 71, 30, 7, '#ffc15e');
+        for (let i = 0; i < 5; i++) box(x + 7 + i * 8, 65, 3, 14, '#1b100c');
+      }
     }
+    box(arena.x, arena.y, 5, arena.h, palette.wall);
+    box(arena.x + arena.w - 5, arena.y, 5, arena.h, palette.wall);
+    box(arena.x, arena.y + arena.h - 8, arena.w, 8, palette.wall);
+    box(arena.x, arena.y + arena.h - 9, arena.w, 1, palette.trim);
+    for (let x = 105; x < 900; x += 250) {
+      box(x, arena.y + arena.h - 19, 45, 9, '#12171a');
+      for (let i = 0; i < 5; i++) box(x + 2 + i * 9, arena.y + arena.h - 18, 4, 7, palette.trim);
+    }
+    g.restore();
+    return art;
+  }
+  function drawFloor() {
+    ctx.drawImage((floorArt[floor] ??= buildFloorArt(floor - 1)), 0, 0);
+    ctx.fillStyle = floors[floor - 1].palette.stain;
     for (const d of decals) {
-      ctx.fillStyle = '#28362a';
       ctx.beginPath();
       ctx.ellipse(d.x, d.y, d.r, d.r * 0.6, 0, 0, 7);
       ctx.fill();
+      ctx.fillRect(d.x + d.r * 0.8, d.y - d.r * 0.5, 4, 3);
+      ctx.fillRect(d.x - d.r * 1.2, d.y + d.r * 0.3, 5, 4);
     }
-    for (let x = 105; x < 900; x += 250) {
-      rect(x, arena.y + arena.h - 17, 45, 7, '#242f27');
-      for (let i = 0; i < 5; i++) rect(x + i * 9, arena.y + arena.h - 16, 3, 5, '#53604c');
-    }
+    if (floors[floor - 1].theme === 'drain') drawRipples();
   }
-  function drawPerson(e, isPlayer = false) {
-    let x = Math.round(e.x),
-      y = Math.round(e.y),
-      boss = e.type === 'boss',
-      s = boss ? 1.8 : 1;
+  function drawRipples() {
+    ctx.strokeStyle = '#a5d6bc';
+    ctx.lineWidth = 1;
+    puddles.forEach((p, i) => {
+      const t = (last / 1800 + i * 0.37) % 1;
+      ctx.globalAlpha = (1 - t) * 0.6;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, p.r * 0.7 * t, p.r * 0.36 * t, 0, 0, 7);
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+  }
+  function drawEmbers() {
+    for (let i = 0; i < 22; i++) {
+      const t = (last / (3500 + scatter(i) * 3000) + scatter(i + 30)) % 1;
+      const x = arena.x + 20 + scatter(i + 60) * (arena.w - 40) + Math.sin(last / 600 + i) * 10;
+      ctx.globalAlpha = Math.sin(t * Math.PI) * 0.8;
+      rect(x, arena.y + arena.h - 15 - t * (arena.h - 40), 2, 2, '#ffa14d');
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Characters are lists of [x, y, width, height, color] blocks. Drawing every block enlarged
+  // first gives the whole figure one dark outline.
+  function drawParts(parts) {
+    for (const [x, y, w, h] of parts) rect(x - 1, y - 1, w + 2, h + 2, '#0a0e0c');
+    for (const [x, y, w, h, c] of parts) rect(x, y, w, h, c);
+  }
+  function drawShadow(x, y, r) {
+    ctx.fillStyle = '#00000066';
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * 0.45, 0, 0, 7);
+    ctx.fill();
+  }
+  function enemyScale(e) {
+    return e.type === 'boss' ? 1.8 : 1;
+  }
+  // Runs draw() inside the enemy's current walking pose, so body and glowing eyes stay aligned.
+  function posed(e, draw) {
     ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(s, s);
-    rect(-12, 10, 24, 7, '#222b22');
-    if (isPlayer) {
-      let a = player.angle;
-      ctx.rotate(a);
-      rect(2, -4, 24, 8, weapon === 2 ? '#b99058' : '#252b28');
-      rect(18, -3, 9, 5, weapon === 2 ? '#d6b17b' : '#9da999');
-      ctx.rotate(-a);
-      rect(-10, -8, 20, 20, player.inv > 0 ? '#ead6a2' : '#456d7d');
-      rect(-12, -4, 4, 12, '#d7ad82');
-      rect(8, -4, 4, 12, '#d7ad82');
-      rect(-7, -12, 14, 14, '#dcba8d');
-      rect(-9, -14, 18, 6, '#253f4a');
-      rect(-5, -16, 10, 3, '#628b96');
-      rect(-2, -13, 4, 3, '#e1c66d');
-    } else {
-      let c = e.hit > 0 ? '#f1e4be' : enemyTypes[e.type].color;
-      if ((e.windup > 0 || e.fuse > 0) && Math.floor(timer * 14) % 2) c = '#ffe2a0';
-      rect(-10, -8, 20, 19, c);
-      rect(-13, -3, 5, 13, c);
-      rect(8, -3, 5, 13, c);
-      rect(-8, -14, 16, 14, e.hit > 0 ? '#fff1c8' : '#a8b689');
-      rect(-7, -9, 4, 3, '#e56e55');
-      rect(3, -9, 4, 3, '#e56e55');
-      rect(-8, 10, 6, 5, '#303d30');
-      rect(2, 10, 6, 5, '#303d30');
-      if (e.type === 'spitter') rect(-4, -5, 8, 5, '#b7e06a');
-      if (e.type === 'exploder') {
-        rect(-12, -5, 24, 13, c);
-        rect(-6, -3, 5, 5, '#ffc36b');
-        rect(3, 1, 4, 4, '#ffc36b');
-      }
-      if (boss) {
-        rect(-10, -16, 20, 4, '#483b34');
-        rect(-5, -19, 10, 4, '#6d5040');
-      }
-    }
+    ctx.translate(Math.round(e.x), Math.round(e.y));
+    ctx.scale(enemyScale(e), enemyScale(e));
+    if (e.windup > 0 || e.fuse > 0) ctx.translate(Math.sin(last / 18), 0);
+    ctx.rotate(Math.sin(e.step) * 0.09);
+    ctx.translate(0, -Math.abs(Math.sin(e.step)) * 1.5);
+    draw();
     ctx.restore();
-    if (!isPlayer && (e.hp < e.max || boss)) {
-      let width = boss ? 64 : 28;
-      rect(x - width / 2, y - (boss ? 45 : 24), width, 4, '#252b21');
-      rect(
-        x - width / 2,
-        y - (boss ? 45 : 24),
-        width * Math.max(0, e.hp / e.max),
-        4,
-        boss ? '#e57c58' : '#bdc884',
-      );
+  }
+  function lookOffset(e) {
+    return player ? Math.round(clamp((player.x - e.x) / 60, -1, 1) * 2) : 0;
+  }
+  function drawEnemy(e) {
+    const s = enemyScale(e),
+      swing = Math.sin(e.step),
+      stride = Math.round(swing * 3),
+      look = lookOffset(e);
+    drawShadow(e.x, e.y + 14 * s, 13 * s);
+    let skin = e.hit > 0 ? '#fff1c8' : '#a8b689',
+      c = e.hit > 0 ? '#f1e4be' : enemyTypes[e.type].color;
+    if ((e.windup > 0 || e.fuse > 0) && Math.floor(timer * 14) % 2) c = '#ffe2a0';
+    const parts = [
+      [-8, 9, 6, 6 + Math.min(0, stride), '#303d30'],
+      [2, 9, 6, 6 - Math.max(0, stride), '#303d30'],
+      [-10, -8, 20, 18, c],
+      // Arms reach out while a runner is in the air.
+      [-13, (e.lunge > 0 ? -9 : -3) + stride, 5, 13, c],
+      [8, (e.lunge > 0 ? -9 : -3) - stride, 5, 13, c],
+      [-13, (e.lunge > 0 ? -11 : 9) + stride, 5, 3, skin],
+      [8, (e.lunge > 0 ? -11 : 9) - stride, 5, 3, skin],
+      [-8, -14, 16, 13, skin],
+      [-7 + look, -9, 4, 3, '#4a1f1a'],
+      [3 + look, -9, 4, 3, '#4a1f1a'],
+    ];
+    if (e.type === 'exploder') parts.push([-12, -3, 24, 12, c]);
+    if (e.type === 'boss') parts.push([-10, -16, 20, 4, '#483b34'], [-6, -20, 12, 4, '#6d5040']);
+    posed(e, () => drawParts(parts));
+  }
+  // The parts of an enemy that shine through the dark.
+  function drawEnemyGlow(e) {
+    const look = lookOffset(e);
+    posed(e, () => {
+      glow(-5 + look, -7, 8, '#ff5a3c', 0.32);
+      glow(5 + look, -7, 8, '#ff5a3c', 0.32);
+      rect(-7 + look, -9, 4, 3, '#ff7a5c');
+      rect(3 + look, -9, 4, 3, '#ff7a5c');
+      if (e.type === 'spitter') rect(-4, -5, 8, 4, '#b7e06a');
+      if (e.type === 'exploder') {
+        const pulse = 0.7 + Math.sin(last / 160) * 0.3;
+        glow(0, 2, 17, '#ff9a3c', 0.5 * pulse);
+        rect(-7, -1, 5, 5, '#ffc36b');
+        rect(3, 2, 4, 4, '#ffc36b');
+      }
+    });
+  }
+  function drawHealthBar(e) {
+    const boss = e.type === 'boss';
+    if (e.hp >= e.max && !boss) return;
+    const width = boss ? 64 : 28,
+      x = e.x - width / 2,
+      y = e.y - (boss ? 48 : 25);
+    rect(x - 1, y - 1, width + 2, 6, '#0a0e0c');
+    rect(x, y, width * Math.max(0, e.hp / e.max), 4, boss ? '#e57c58' : '#bdc884');
+  }
+  function drawWeapon() {
+    const swing = weapon === 2 && player.swing > 0 ? 1.1 - (player.swing / SWING_TIME) * 2.2 : 0,
+      kick = player.flash > 0 ? -4 : 0;
+    ctx.save();
+    ctx.rotate(player.angle + swing);
+    if (weapon === 0)
+      drawParts([
+        [6 + kick, -3, 15, 5, '#4a5358'],
+        [18 + kick, -2, 4, 3, '#9da999'],
+      ]);
+    else if (weapon === 1)
+      drawParts([
+        [4 + kick, -4, 20, 7, '#3b4347'],
+        [11 + kick, 3, 4, 7, '#2b3235'],
+        [22 + kick, -2, 6, 3, '#9da999'],
+      ]);
+    else
+      drawParts([
+        [6, -2, 10, 4, '#8a653c'],
+        [16, -4, 17, 7, '#d6b17b'],
+      ]);
+    ctx.restore();
+  }
+  function drawPlayer() {
+    const swing = player.moving ? Math.sin(player.step) : 0,
+      stride = Math.round(swing * 4),
+      look = Math.round(Math.cos(player.angle) * 2),
+      hurt = player.inv > 0 && Math.floor(last / 60) % 2;
+    drawShadow(player.x, player.y + 15, 13);
+    ctx.save();
+    ctx.translate(Math.round(player.x), Math.round(player.y - Math.abs(swing) * 1.5));
+    const aimingUp = Math.sin(player.angle) < 0;
+    if (aimingUp) drawWeapon();
+    drawParts([
+      [-7, 11, 6, 6 + Math.min(0, stride), '#1f2f38'],
+      [1, 11, 6, 6 - Math.max(0, stride), '#1f2f38'],
+      [-9, -7, 18, 18, hurt ? '#ead6a2' : '#4f7f92'],
+      [-9, 7, 18, 3, '#22333b'],
+      [-12, -4 + stride / 2, 4, 11, '#d7ad82'],
+      [8, -4 - stride / 2, 4, 11, '#d7ad82'],
+      [-7, -12, 14, 11, '#dcba8d'],
+      [-9, -14, 18, 5, '#2c4c59'],
+      [-6, -18, 12, 4, '#6b9aa7'],
+      [-2 + look, -14, 4, 4, '#f0cf6f'],
+      [-4 + look, -8, 2, 3, '#2a221c'],
+      [3 + look, -8, 2, 3, '#2a221c'],
+    ]);
+    if (!aimingUp) drawWeapon();
+    ctx.restore();
+  }
+  function drawTower(t) {
+    const cannon = t.type === 1,
+      kick = towerFlash(t) ? -4 : 0;
+    drawShadow(t.x, t.y + 12, 18);
+    ctx.save();
+    ctx.translate(t.x, t.y);
+    drawParts([
+      [-14, -14, 28, 28, '#2c3a36'],
+      [-10, -10, 20, 20, cannon ? '#a78354' : '#478d88'],
+    ]);
+    ctx.rotate(t.angle);
+    drawParts([[kick, -4, 21, 8, cannon ? '#d3ba83' : '#9ce4d9']]);
+    ctx.restore();
+    rect(t.x - 4, t.y - 4, 8, 8, '#34423a');
+  }
+  function towerFlash(t) {
+    return t.fire > (t.type === 1 ? 0.65 : 1.15) - 0.08;
+  }
+
+  // Lighting: a dark sheet covers the room, every light rubs a hole in it, then adds its own color.
+  const LIGHT_SCALE = 0.5,
+    CONE_RANGE = 430,
+    glowSprites = {};
+  let lightLayer = null,
+    coneSprite = null,
+    vignette = null;
+  function glowSprite(color) {
+    if (glowSprites[color]) return glowSprites[color];
+    const sprite = newCanvas(128, 128),
+      g = sprite.getContext('2d'),
+      fade = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    fade.addColorStop(0, color);
+    fade.addColorStop(0.45, color + '8c');
+    fade.addColorStop(1, color + '00');
+    g.fillStyle = fade;
+    g.fillRect(0, 0, 128, 128);
+    return (glowSprites[color] = sprite);
+  }
+  function glow(x, y, r, color, alpha) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.drawImage(glowSprite(color), x - r, y - r, r * 2, r * 2);
+    ctx.restore();
+  }
+  function buildLightSprites() {
+    lightLayer = newCanvas(W * LIGHT_SCALE, H * LIGHT_SCALE);
+    // Stacked wedges, each a little wider, give the flashlight beam soft sides.
+    coneSprite = newCanvas(CONE_RANGE, CONE_RANGE);
+    let g = coneSprite.getContext('2d');
+    const beam = g.createRadialGradient(0, CONE_RANGE / 2, 0, 0, CONE_RANGE / 2, CONE_RANGE);
+    beam.addColorStop(0, '#fff3d6');
+    beam.addColorStop(0.5, '#fff3d6b0');
+    beam.addColorStop(1, '#fff3d600');
+    g.fillStyle = beam;
+    g.globalAlpha = 0.17;
+    for (let i = 0; i < 12; i++) {
+      const half = 0.2 + i * 0.022;
+      g.beginPath();
+      g.moveTo(0, CONE_RANGE / 2);
+      g.arc(0, CONE_RANGE / 2, CONE_RANGE, -half, half);
+      g.fill();
     }
+    vignette = newCanvas(W, H);
+    g = vignette.getContext('2d');
+    const edge = g.createRadialGradient(W / 2, H / 2, 260, W / 2, H / 2, 580);
+    edge.addColorStop(0, '#00000000');
+    edge.addColorStop(1, '#000000b0');
+    g.fillStyle = edge;
+    g.fillRect(0, 0, W, H);
+  }
+  // power: how much darkness the light removes. tint: how strongly it colors the scene.
+  function collectLights() {
+    const lights = [],
+      add = (x, y, r, color, power, tint) => lights.push({ x, y, r, color, power, tint });
+    const { lamps, palette } = floors[floor - 1];
+    lamps.forEach(([x, y], i) => {
+      const flicker = 0.92 + Math.sin(last / 90 + i * 5) * 0.03 + Math.sin(last / 730 + i * 2) * 0.05;
+      add(x, y, 185, palette.lamp, 0.8 * flicker, 0.17 * flicker);
+    });
+    if (player) {
+      add(player.x, player.y, 105, '#ffe9c4', 0.75, 0.04);
+      if (player.flash > 0) {
+        // The Uzi fires so fast that a full-strength flash would strobe the screen.
+        const strength = weapon === 1 ? 0.4 : 1;
+        add(
+          player.x + Math.cos(player.angle) * 26,
+          player.y + Math.sin(player.angle) * 26,
+          120,
+          '#ffc46b',
+          0.6 * strength,
+          0.32 * strength,
+        );
+      }
+    }
+    for (const t of towers) {
+      const firing = towerFlash(t);
+      add(t.x, t.y, firing ? 110 : 60, t.type === 1 ? '#ffc46b' : '#6fe8e0', 0.55, firing ? 0.35 : 0.12);
+    }
+    for (const p of pickups) add(p.x, p.y, 28, '#ffcb5c', 0.6, 0.35);
+    for (const b of bullets)
+      if (b.friendly) add(b.x, b.y, 24, b.color, 0.4, 0.3);
+      else add(b.x, b.y, 42, '#a8ff4d', 0.65, 0.4);
+    for (const p of particles) {
+      if (p.ring) add(p.x, p.y, 210, '#ff9447', p.life / 0.25, (0.6 * p.life) / 0.25);
+      if (p.beam) {
+        add(p.tx, p.ty, 75, p.color, 0.7, 0.4);
+        add((p.x + p.tx) / 2, (p.y + p.ty) / 2, 90, p.color, 0.4, 0.2);
+      }
+    }
+    for (const e of enemies) {
+      if (e.windup > 0 || e.fuse > 0) add(e.x, e.y, 58, '#ffc46b', 0.8, 0.35);
+      else if (e.hit > 0) add(e.x, e.y, 40, '#fff0cc', 0.6, 0.12);
+      else if (e.type === 'boss') add(e.x, e.y, 75, '#ff7a4d', 0.5, 0.1);
+    }
+    return lights;
+  }
+  function drawCone(g, alpha) {
+    g.save();
+    g.globalAlpha = alpha;
+    g.translate(player.x, player.y);
+    g.rotate(player.angle);
+    g.drawImage(coneSprite, 0, -CONE_RANGE / 2);
+    g.restore();
+  }
+  function drawLighting() {
+    if (!lightLayer) buildLightSprites();
+    const lights = collectLights(),
+      g = lightLayer.getContext('2d');
+    g.setTransform(LIGHT_SCALE, 0, 0, LIGHT_SCALE, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 1;
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = floors[floor - 1].palette.dark;
+    g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'destination-out';
+    for (const l of lights) {
+      g.globalAlpha = clamp(l.power, 0, 1);
+      g.drawImage(glowSprite('#ffffff'), l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
+    }
+    if (player) drawCone(g, 0.95);
+    ctx.drawImage(lightLayer, 0, 0, W, H);
+    for (const l of lights) glow(l.x, l.y, l.r, l.color, l.tint);
+    if (player) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      drawCone(ctx, 0.1);
+      ctx.restore();
+    }
+    ctx.drawImage(vignette, 0, 0);
+  }
+  function drawParticle(p) {
+    if (p.beam) {
+      for (const [width, color] of [
+        [8, p.color + '55'],
+        [3, p.color],
+        [1, '#ffffff'],
+      ]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.tx, p.ty);
+        ctx.stroke();
+      }
+    } else if (p.ring) {
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, BLAST.radius * (1 - (p.life / 0.25) * 0.6), 0, 7);
+      ctx.stroke();
+    } else rect(p.x, p.y, p.size, p.size, p.color);
   }
   function render() {
     ctx.clearRect(0, 0, W, H);
@@ -936,45 +1367,34 @@
     if (shake > 0) ctx.translate(rand(-shake, shake), rand(-shake, shake));
     drawFloor();
     for (const p of pickups) {
+      rect(p.x - 6, p.y - 6, 12, 12, '#0a0e0c');
       rect(p.x - 5, p.y - 5, 10, 10, '#b67e3e');
       rect(p.x - 3, p.y - 3, 6, 6, '#f2c66e');
       rect(p.x - 1, p.y - 4, 2, 8, '#fff0ab');
     }
-    for (const t of towers) {
-      rect(t.x - 14, t.y - 14, 28, 28, '#222e29');
-      rect(t.x - 10, t.y - 10, 20, 20, t.type === 1 ? '#a78354' : '#478d88');
-      ctx.save();
-      ctx.translate(t.x, t.y);
-      ctx.rotate(t.angle);
-      rect(0, -4, 19, 8, t.type === 1 ? '#d3ba83' : '#9ce4d9');
-      ctx.restore();
-      rect(t.x - 4, t.y - 4, 8, 8, '#34423a');
-    }
-    for (const e of enemies) drawPerson(e);
-    if (player) drawPerson(player, true);
+    for (const t of towers) drawTower(t);
+    // Lower on screen means closer to the viewer, so draw from top to bottom.
+    const figures = player ? [...enemies, player] : [...enemies];
+    figures.sort((a, b) => a.y - b.y);
+    for (const f of figures) f === player ? drawPlayer() : drawEnemy(f);
+    drawLighting();
+    for (const e of enemies) drawEnemyGlow(e);
+    for (const e of enemies) drawHealthBar(e);
+    if (floors[floor - 1].theme === 'boiler') drawEmbers();
     for (const b of bullets) {
-      if (b.friendly) rect(b.x - 3, b.y - 2, 7, 4, b.color);
-      else {
+      if (b.friendly) {
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.rotate(Math.atan2(b.vy, b.vx));
+        rect(-9, -1, 9, 2, b.color + '88');
+        rect(-3, -2, 7, 4, b.color);
+        ctx.restore();
+      } else {
         rect(b.x - 6, b.y - 6, 12, 12, '#4e6b2c');
         rect(b.x - 4, b.y - 4, 8, 8, b.color);
       }
     }
-    for (const p of particles) {
-      if (p.beam) {
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.tx, p.ty);
-        ctx.stroke();
-      } else if (p.ring) {
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, BLAST.radius * (1 - (p.life / 0.25) * 0.6), 0, 7);
-        ctx.stroke();
-      } else rect(p.x, p.y, p.size, p.size, p.color);
-    }
+    for (const p of particles) drawParticle(p);
     if (build && state === 'playing') {
       ctx.globalAlpha = 0.6;
       rect(mouse.x - 14, mouse.y - 14, 28, 28, build === 1 ? '#e8bf80' : '#7de4df');
