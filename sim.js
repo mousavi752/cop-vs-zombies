@@ -227,6 +227,9 @@
     TURRET_MAX_LEVEL = 5,
     SHELL = { flight: 0.75, radius: 62 };
   // Hired bots only come in between rounds, so they never fight for the player.
+  // Seconds between waves, and to build on a new floor before its first wave. Players can skip both.
+  const BREAK_TIME = 12,
+    SETUP_TIME = 25;
   const BOT = { unlock: 4, cost: 90, max: 3, r: 10, speed: 150, healRate: 60, reach: 30, visit: 10 };
   // New tools arrive one round at a time, so there is only ever one new thing to learn.
   // unlock counts the rounds played before the tool becomes available.
@@ -556,10 +559,10 @@
       phase = 'wave';
       // Starts small and catches up later, so the first floors leave room to learn.
       spawnQueue = Math.round(
-        Math.min(110, 8 + n * 4 + n * n * 0.1) * (mutated('swarm') ? 1.4 : 1) * (1 + (crowd() - 1) * 0.6),
+        Math.min(165, 12 + n * 6 + n * n * 0.15) * (mutated('swarm') ? 1.4 : 1) * (1 + (crowd() - 1) * 0.6),
       );
       spawnTimer = 0.8;
-      waveTimer = floor === 1 ? Infinity : Math.min(70, 40 + n * 2);
+      waveTimer = floor === 1 ? Infinity : Math.min(105, 60 + n * 3);
       raged = false;
       surgeTimer = n >= 3 ? rand(8, 11) : Infinity;
       blackoutIn = n >= 4 ? rand(7, 14) : Infinity;
@@ -579,7 +582,10 @@
       for (const p of pickups) team.scrap += p.value;
       pickups = [];
       // The next floor has a different layout, so your turrets are sold off.
-      for (const t of towers) if (!t.hostile) team.scrap += sellValue(t);
+      // The player has no choice here, so they get everything back, even for damaged turrets.
+      let refund = 0;
+      for (const t of towers) if (!t.hostile) refund += t.spent;
+      team.scrap += refund;
       towers = [];
       shells = [];
       blackoutTime = 0;
@@ -595,7 +601,9 @@
       fields.small = fields.boss = fields.turrets = null;
       for (const b of bots) b.inside = false;
       emit('floor', (floor - 1) % floors.length);
-      beginWave();
+      phase = 'setup';
+      phaseTimer = SETUP_TIME;
+      announce('FLOOR ' + pad(floor) + (refund ? '  /  TURRETS REFUNDED +' + refund : '  /  BUILD TIME'), 4);
     }
     function updateWave(dt) {
       if (api.hold) return;
@@ -617,7 +625,7 @@
         if (spawnQueue === 0 && enemies.length === 0) {
           if (wave < 3) {
             phase = 'break';
-            phaseTimer = bots.length ? BOT.visit : 4;
+            phaseTimer = BREAK_TIME;
             healAll(15);
             play('clear');
             announce('WAVE CLEAR  /  +15 HEALTH', 3);
@@ -637,6 +645,9 @@
           wave++;
           beginWave();
         }
+      } else if (phase === 'setup') {
+        phaseTimer -= dt;
+        if (phaseTimer <= 0) beginWave();
       } else if (phase === 'boss') {
         phaseTimer -= dt;
         if (phaseTimer <= 0) {
@@ -658,7 +669,7 @@
         if (!bossAlive && enemies.length) enrageLast();
         if (enemies.length) return;
         phase = 'transition';
-        phaseTimer = 5;
+        phaseTimer = 3;
         healAll(40);
         team.scrap += 50;
         play('clear');
@@ -901,7 +912,7 @@
       });
     }
     function skipBreak() {
-      if (phase === 'break' || phase === 'boss' || phase === 'transition') phaseTimer = 0;
+      if (phase !== 'wave' && phase !== 'bossfight') phaseTimer = 0;
     }
     function startReload() {
       const w = weapons[player.weapon];

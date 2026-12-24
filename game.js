@@ -1386,8 +1386,8 @@
     text(
       phase === 'bossfight'
         ? 'BOSS FIGHT'
-        : phase === 'break' || phase === 'boss'
-          ? (phase === 'boss' ? 'BOSS IN ' : 'NEXT WAVE IN ') + Math.ceil(phaseTimer)
+        : phase === 'break' || phase === 'boss' || phase === 'setup'
+          ? (phase === 'boss' ? 'BOSS IN ' : phase === 'setup' ? 'BUILD TIME ' : 'NEXT WAVE IN ') + Math.ceil(phaseTimer)
           : phase === 'transition'
             ? 'NEXT FLOOR IN ' + Math.ceil(phaseTimer)
             : 'WAVE ' + pad(wave) + ' / 03',
@@ -1397,7 +1397,7 @@
       '#d4d7c3',
       'center',
     );
-    if (phase === 'break' || phase === 'boss' || phase === 'transition')
+    if (phase !== 'wave' && phase !== 'bossfight')
       text('ENTER TO START NOW', 610, 50, 9, '#e3a65e', 'center');
     if (phase === 'wave' && waveTimer < Infinity) {
       const left = Math.max(0, Math.ceil(waveTimer));
