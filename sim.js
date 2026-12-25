@@ -643,7 +643,7 @@
       towers = [];
       for (const t of mine) {
         t.hp = t.max;
-        if (canBuildAt(t)) towers.push(t);
+        if (turretFits(t)) towers.push(t);
         else displaced.push(t);
       }
       for (const t of displaced) {
@@ -651,7 +651,7 @@
         for (let x = arena.x; x < arena.x + arena.w; x += TURRET_TILE)
           for (let y = arena.y; y < arena.y + arena.h; y += TURRET_TILE) {
             const tile = turretTile(x, y);
-            if (canBuildAt(tile) && (!best || dist(t, tile) < dist(t, best))) best = tile;
+            if (turretFits(tile) && (!best || dist(t, tile) < dist(t, best))) best = tile;
           }
         if (best) towers.push(Object.assign(t, best));
         else team.scrap += t.spent;
@@ -1600,13 +1600,16 @@
       const snap = (value, start) => start + (Math.floor((value - start) / TURRET_TILE) + 0.5) * TURRET_TILE;
       return { x: snap(x, arena.x), y: snap(y, arena.y) };
     }
-    function canBuildAt({ x, y }) {
+    function canBuildAt(tile) {
+      return playerDistance(tile) >= 24 && turretFits(tile);
+    }
+    // Ignores players: a turret that is already built stays put when someone stands on it.
+    function turretFits({ x, y }) {
       return (
         x > arena.x + 14 &&
         x < arena.x + arena.w - 14 &&
         y > arena.y + 14 &&
         y < arena.y + arena.h - 14 &&
-        playerDistance({ x, y }) >= 24 &&
         !hitsWall(x, y, 13) &&
         !towers.some((t) => t.x === x && t.y === y)
       );
