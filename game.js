@@ -2709,6 +2709,11 @@
     startAudio();
     music?.start();
   });
+  // Leaving the page or swiping back ends fullscreen, and only a lifted finger may ask for it again.
+  // This runs after the tap that closes the menu, so that tap already counts.
+  window.addEventListener('touchend', () => {
+    if ((state === 'playing' || state === 'perk') && !menu && !document.fullscreenElement) goFullscreen();
+  });
   window.addEventListener('mouseup', () => (mouse.down = false));
   window.addEventListener('blur', () => {
     mouse.down = false;
