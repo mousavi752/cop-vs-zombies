@@ -39,7 +39,7 @@
 #touch-bar #t-dash.waiting{opacity:.45}
 .t-bottom{position:absolute;left:50%;bottom:max(6px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:6px;align-items:end}
 #t-tools,#t-turret{display:flex;gap:4px}
-#t-tools button{min-width:58px;padding:4px 5px;font-size:10px}
+#t-tools button{min-width:51px;padding:4px 5px;font-size:10px}
 #t-tools button.chosen{background:#e99951;color:#172017}
 #t-tools button.poor{color:#8a7d70}
 .touch .overlay{padding:14px max(6%,env(safe-area-inset-left));align-items:safe center;touch-action:pan-y}

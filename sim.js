@@ -130,6 +130,7 @@
     brute: { hp: 120, speed: 50, damage: 24, r: 18, scrap: 12, color: '#6d7f8c' },
     boss: { hp: 700, speed: 50, damage: 22, r: 28, scrap: 90, color: '#9c745a' },
     grabber: { hp: 70, speed: 64, damage: 6, r: 15, scrap: 12, color: '#3f8f8a' },
+    shielder: { hp: 50, speed: 48, damage: 13, r: 15, scrap: 10, color: '#4f5f7a' },
   };
   const perks = [
     { id: 'pierce', name: 'PIERCING ROUNDS', text: ['Your bullets pass', 'through 1 more zombie'], max: 3 },
@@ -222,10 +223,24 @@
       barrel: '#b8c48a',
       light: '#e0d080',
     },
+    {
+      name: 'TESLA',
+      unlock: 8,
+      cost: 130,
+      hp: 130,
+      range: 170,
+      rate: 1.2,
+      damage: 26,
+      color: '#5a4f8c',
+      barrel: '#c9b8ff',
+      light: '#b49cff',
+    },
   ];
   const TURRET_TILE = 32,
     TURRET_MAX_LEVEL = 5,
-    SHELL = { flight: 0.75, radius: 62 };
+    SHELL = { flight: 0.75, radius: 62 },
+    // Tesla lightning jumps this many times, one more at levels 2 and 4. Each jump is weaker by falloff.
+    CHAIN = { jumps: 3, reach: 95, falloff: 0.8 };
   // Hired bots only come in between rounds, so they never fight for the player.
   // Seconds between waves, and to build on a new floor before its first wave. Players can skip both.
   const BREAK_TIME = 12,
@@ -236,7 +251,7 @@
   const GUN_UPGRADE = { name: 'GUN UPGRADE', unlock: 2 },
     TOOLS = [
       ...TURRETS.slice(1).map((t, i) => ({ key: String(i + 1), name: t.name, unlock: t.unlock })),
-      { key: '6', name: 'REPAIR BOT', unlock: BOT.unlock },
+      { key: String(TURRETS.length), name: 'REPAIR BOT', unlock: BOT.unlock },
       { key: 'E', ...GUN_UPGRADE },
     ];
   // From floor 4 on, each floor gets random mutations, and deeper floors get more of them.
@@ -255,6 +270,21 @@
     STREAK_TIME = 3,
     STREAK_STEP = 5,
     STREAK_TIERS = 4;
+  // Some zombies carry a flask that spills a cloud where they die. unlock counts rounds, as for tools.
+  // hurt and heal apply to players on every tick. Only fire also harms zombies.
+  const POTIONS = {
+      poison: { unlock: 2, color: '#8fe04a', hurt: 5 },
+      healing: { unlock: 3, color: '#ff8ac4', heal: 4 },
+      frost: { unlock: 5, color: '#7fc8ff', slow: true },
+      fire: { unlock: 6, color: '#ff8a2c', hurt: 4, burn: 12 },
+    },
+    POTION_NAMES = Object.keys(POTIONS),
+    POTION_CARRIERS = ['normal', 'fast', 'sprinter'],
+    POTION_CHANCE = 0.12,
+    CLOUD = { radius: 58, time: 5, tick: 0.5, max: 10 };
+  // A shielder's shield stops bullets from the front until it breaks. It turns slowly, so you can get
+  // around it. strength is a share of the body's health, arc is half the covered angle.
+  const SHIELD = { strength: 1.4, arc: 1.1, turn: 1.5 };
   const VENT = { cycle: 6, warn: 1, burst: 1, radius: 44 };
 
   const SWING_TIME = 0.16,
@@ -295,6 +325,8 @@
       towers = [],
       bots = [],
       shells = [],
+      clouds = [],
+      cloudTick = 0,
       decals = [],
       mutations = [],
       floor = 1,
@@ -395,10 +427,11 @@
     function healAll(n) {
       for (const p of standing()) heal(p, n);
     }
-    function hurtPlayer(p, n) {
+    // safety: seconds without further damage. Clouds give none, or they would shield you from bites.
+    function hurtPlayer(p, n, safety = 0.65) {
       if (state !== 'playing' || p.inv > 0 || p.down || p.gone) return;
       p.hp -= n;
-      p.inv = 0.65;
+      p.inv = safety;
       emit('shake', 7, p.id);
       particlesAt(p.x, p.y, '#db7259', 10);
       play('hurt', p);
@@ -450,6 +483,7 @@
       towers = [];
       bots = [];
       shells = [];
+      clouds = [];
       decals = [];
       mutations = [];
       team = { scrap: 120 };
@@ -581,13 +615,8 @@
       decals = [];
       for (const p of pickups) team.scrap += p.value;
       pickups = [];
-      // The next floor has a different layout, so your turrets are sold off.
-      // The player has no choice here, so they get everything back, even for damaged turrets.
-      let refund = 0;
-      for (const t of towers) if (!t.hostile) refund += t.spent;
-      team.scrap += refund;
-      towers = [];
       shells = [];
+      clouds = [];
       blackoutTime = 0;
       power = null;
       const pool = [...MUTATIONS],
@@ -598,12 +627,36 @@
         if (p.down) revive(p, 0.5);
         placeAtStart(p);
       }
+      const kept = moveTurrets();
       fields.small = fields.boss = fields.turrets = null;
       for (const b of bots) b.inside = false;
       emit('floor', (floor - 1) % floors.length);
       phase = 'setup';
       phaseTimer = SETUP_TIME;
-      announce('FLOOR ' + pad(floor) + (refund ? '  /  TURRETS REFUNDED +' + refund : '  /  BUILD TIME'), 4);
+      announce('FLOOR ' + pad(floor) + (kept ? '  /  TURRETS REPAIRED, FULL PRICE IF SOLD NOW' : '  /  BUILD TIME'), 4);
+    }
+    // Your turrets come along to the next floor with their levels, fully repaired.
+    // Those that would stand in a wall of the new layout move to the closest free tile.
+    function moveTurrets() {
+      const mine = towers.filter((t) => !t.hostile),
+        displaced = [];
+      towers = [];
+      for (const t of mine) {
+        t.hp = t.max;
+        if (canBuildAt(t)) towers.push(t);
+        else displaced.push(t);
+      }
+      for (const t of displaced) {
+        let best = null;
+        for (let x = arena.x; x < arena.x + arena.w; x += TURRET_TILE)
+          for (let y = arena.y; y < arena.y + arena.h; y += TURRET_TILE) {
+            const tile = turretTile(x, y);
+            if (canBuildAt(tile) && (!best || dist(t, tile) < dist(t, best))) best = tile;
+          }
+        if (best) towers.push(Object.assign(t, best));
+        else team.scrap += t.spent;
+      }
+      return towers.length;
     }
     function updateWave(dt) {
       if (api.hold) return;
@@ -1005,7 +1058,8 @@
       };
     }
     function makeEnemy(type, x, y) {
-      let stats = enemyStats(type);
+      const stats = enemyStats(type),
+        shield = type === 'shielder' ? Math.round(stats.hp * SHIELD.strength) : 0;
       return {
         id: nextId++,
         x,
@@ -1027,8 +1081,50 @@
         rage: false,
         scald: 0,
         chill: 0,
+        potion: pickPotion(type),
+        shield,
+        shieldMax: shield,
+        face: null,
         step: rand(0, 6),
       };
+    }
+    function pickPotion(type) {
+      if (!POTION_CARRIERS.includes(type) || Math.random() >= POTION_CHANCE) return null;
+      const known = POTION_NAMES.filter((name) => unlocked(POTIONS[name]));
+      return known.length ? known[Math.floor(rand(0, known.length))] : null;
+    }
+    function spillPotion(e) {
+      clouds.push({ x: e.x, y: e.y, potion: e.potion, time: CLOUD.time });
+      if (clouds.length > CLOUD.max) clouds.shift();
+      play('steam');
+      particlesAt(e.x, e.y, POTIONS[e.potion].color, 14);
+    }
+    function updateClouds(dt) {
+      for (const c of clouds) c.time -= dt;
+      clouds = clouds.filter((c) => c.time > 0);
+      cloudTick -= dt;
+      const tick = cloudTick <= 0;
+      if (tick) cloudTick = CLOUD.tick;
+      // Two clouds of the same kind on one spot count once. Walls keep the gas out.
+      const touching = (o) =>
+        new Set(
+          clouds.filter((c) => dist(c, o) < CLOUD.radius && pathClear(c, o)).map((c) => POTIONS[c.potion]),
+        );
+      for (const p of standing())
+        for (const { hurt, heal: healing, slow } of touching(p)) {
+          if (slow) p.chill = Math.max(p.chill, 0.2);
+          if (tick && healing) heal(p, healing);
+          if (tick && hurt) hurtPlayer(p, hurt, 0);
+          if (state !== 'playing') return;
+        }
+      for (const e of enemies) {
+        if (e.dead) continue;
+        for (const { burn, slow } of touching(e)) {
+          if (slow) e.chill = Math.max(e.chill, 0.2);
+          if (tick && burn) damage(e, burn + waveStrength() * 2, 0, { push: 0 });
+          if (state !== 'playing') return;
+        }
+      }
     }
     // New threats join one wave at a time, so each is met on its own first.
     function pickEnemyType() {
@@ -1039,6 +1135,7 @@
           exploder: (n >= 4 ? 0.12 : 0) + (mutated('volatile') ? 0.15 : 0),
           grabber: coop && n >= 4 && crowd() > 1 ? 0.07 : 0,
           spitter: n >= 5 ? 0.11 : 0,
+          shielder: n >= 6 ? 0.1 : 0,
           sprinter: n >= 2 ? Math.min(0.28, 0.12 + n * 0.015) : 0,
           fast: n >= 1 ? Math.min(0.3, 0.2 + floor * 0.04) : 0,
         };
@@ -1079,8 +1176,10 @@
         i++
       )
         spot = sidePoint(side, Math.random());
-      enemies.push(makeEnemy(type, spot.x, spot.y));
+      const e = makeEnemy(type, spot.x, spot.y);
+      enemies.push(e);
       showHint(type);
+      if (e.potion) showHint(e.potion);
     }
     function upgradeCost(p = player) {
       const n = p.weaponLevels[p.weapon] - 1;
@@ -1207,6 +1306,7 @@
       emit('kill', e.id, ...spot, e.type);
       emit('shake', e.type === 'boss' ? 12 : 2);
       if (e.type === 'boss') emit('freeze', 0.18);
+      if (e.potion) spillPotion(e);
       if (e.type === 'exploder') explode(e, by);
     }
     function explode(e, by = null) {
@@ -1395,8 +1495,24 @@
         hurtTurret(t, e.damage);
       }
     }
+    function turnShield(e, a, dt) {
+      if (e.face === null) e.face = a;
+      const gap = Math.atan2(Math.sin(a - e.face), Math.cos(a - e.face));
+      e.face += clamp(gap, -SHIELD.turn * dt, SHIELD.turn * dt);
+    }
+    // Only bullets are stopped. The bat, lasers, fire and explosions get past the shield.
+    function shieldStops(e, b) {
+      return e.shield > 0 && e.face !== null && Math.cos(Math.atan2(-b.vy, -b.vx) - e.face) > Math.cos(SHIELD.arc);
+    }
+    function hitShield(e, b) {
+      e.shield -= b.damage;
+      const broken = e.shield <= 0;
+      play(broken ? 'explode' : 'clank');
+      particlesAt(b.x, b.y, broken ? '#9fc4dc' : '#e8f0f4', broken ? 18 : 3);
+    }
     function moveEnemy(e, a, d, dt) {
       const turret = turretTarget(e);
+      if (e.shield > 0) turnShield(e, turret ? Math.atan2(turret.y - e.y, turret.x - e.x) : a, dt);
       if (turret) besiege(e, turret, dt);
       else if (e.type === 'boss') moveBoss(e, a, d, dt);
       else if (e.type === 'fast') moveRunner(e, a, d, dt);
@@ -1460,6 +1576,12 @@
         }
         for (const e of enemies) {
           if (e.dead || b.struck.includes(e) || dist(b, e) >= e.r + 3) continue;
+          if (shieldStops(e, b)) {
+            // Even piercing rounds stop here, so a shield also covers those behind it.
+            hitShield(e, b);
+            b.life = 0;
+            break;
+          }
           damage(e, b.damage, Math.atan2(b.vy, b.vx), { byTurret: b.byTurret, by: b.owner });
           b.struck.push(e);
           if (b.pierce-- <= 0) {
@@ -1544,6 +1666,8 @@
       return Math.round((TURRETS[t.type].cost * 0.8 * t.level) / 5) * 5;
     }
     function sellValue(t) {
+      // Build time on a new floor is for rearranging, so moving a turret costs nothing then.
+      if (phase === 'setup') return t.spent;
       return Math.floor(t.spent * 0.7 * (t.hp / t.max));
     }
     // One key does the useful thing: repair a damaged turret, otherwise upgrade it.
@@ -1730,6 +1854,31 @@
       else if (enemies.includes(foe)) damage(foe, n, a, { byTurret: true, ...options });
       else hurtTurret(foe, n * 0.6);
     }
+    // Hits the target, then keeps jumping to the closest foe that was not hit yet.
+    function chainLightning(t, target, power) {
+      const foes = turretFoes(t),
+        points = [[round(t.x), round(t.y - 12)]],
+        struck = new Set();
+      let from = t,
+        left = CHAIN.jumps + Math.floor(t.level / 2);
+      while (target) {
+        const spot = { x: target.x, y: target.y };
+        points.push([round(spot.x), round(spot.y)]);
+        struck.add(target);
+        strike(from, target, power, { push: 1 });
+        if (state !== 'playing' || left-- <= 0) break;
+        power *= CHAIN.falloff;
+        from = spot;
+        target = null;
+        for (const foe of foes) {
+          if (foe.dead || foe.down || struck.has(foe) || dist(from, foe) > CHAIN.reach) continue;
+          if (target && dist(from, foe) >= dist(from, target)) continue;
+          if (pathClear(from, foe)) target = foe;
+        }
+      }
+      const color = t.hostile ? '#ff5a4c' : '#b49cff';
+      emit('particle', { x: t.x, y: t.y, points, life: 0.18, color });
+    }
     function updateTurrets(dt) {
       // A copy, because a turret can change sides in the middle of the loop.
       for (const t of [...towers]) {
@@ -1829,6 +1978,9 @@
             ring: true,
             radius: range,
           });
+        } else if (t.type === 6) {
+          play('tesla');
+          chainLightning(t, target, power);
         } else {
           play('mortar');
           shells.push({
@@ -1903,6 +2055,8 @@
       updateBlackout(dt);
       updateFields(dt);
       updateVents(dt);
+      if (state !== 'playing') return;
+      if (clouds.length) updateClouds(dt);
       if (state !== 'playing') return;
       for (const e of enemies) {
         if (e.dead) continue;
@@ -2022,6 +2176,8 @@
             (e.chill > 0 ? 16 : 0) +
             (e.rage ? 32 : 0) +
             (e.hold ? 64 : 0),
+          POTION_NAMES.indexOf(e.potion) + 1,
+          ...(e.shield > 0 ? [Math.round(e.shield), e.shieldMax, Math.round((e.face || 0) * 100) / 100] : []),
         ]),
         bullets: bullets.map((b) => [
           b.id,
@@ -2054,6 +2210,7 @@
           Math.round(s.time * 100) / 100,
           s.hostile ? 1 : 0,
         ]),
+        clouds: clouds.map((c) => [round(c.x), round(c.y), POTION_NAMES.indexOf(c.potion), round(c.time)]),
         bots: bots.map((b) => [
           b.id,
           round(b.x),
@@ -2074,7 +2231,7 @@
       blackoutIn = infinite(s.blackoutIn);
       perkOpenedAt = s.perkTime === null ? clock : clock - PERK_LIMIT + s.perkTime;
       mutations = MUTATIONS.filter((m) => s.mutations.includes(m.id));
-      enemies = s.enemies.map(([id, type, x, y, hp, max, step, flags]) => ({
+      enemies = s.enemies.map(([id, type, x, y, hp, max, step, flags, potion, shield = 0, shieldMax = 0, face = 0]) => ({
         id,
         type: ENEMY_NAMES[type],
         x,
@@ -2090,6 +2247,10 @@
         chill: flags & 16,
         rage: Boolean(flags & 32),
         hold: Boolean(flags & 64),
+        potion: POTION_NAMES[potion - 1] || null,
+        shield,
+        shieldMax,
+        face,
       }));
       bullets = s.bullets.map(([id, x, y, vx, vy, color, edge]) => ({
         id,
@@ -2123,6 +2284,7 @@
         time,
         hostile: Boolean(hostile),
       }));
+      clouds = s.clouds.map(([x, y, potion, time]) => ({ x, y, potion: POTION_NAMES[potion], time }));
       bots = s.bots.map(([id, x, y, inside, goal, angle, step]) => ({
         id,
         x,
@@ -2164,6 +2326,7 @@
         towers,
         bots,
         shells,
+        clouds,
         mutations,
         floor,
         wave,
@@ -2217,6 +2380,8 @@
     BOT,
     GUN_UPGRADE,
     BLAST,
+    POTIONS,
+    CLOUD,
     DASH,
     SWING_TIME,
     STREAK_TIME,

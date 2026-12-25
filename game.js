@@ -21,6 +21,8 @@
     BOT,
     GUN_UPGRADE,
     BLAST,
+    POTIONS,
+    CLOUD,
     SWING_TIME,
     STREAK_TIME,
     REVIVE,
@@ -58,6 +60,7 @@
     towers = [],
     bots = [],
     shells = [],
+    clouds = [],
     mutations = [],
     floor = 1,
     wave = 1,
@@ -91,6 +94,8 @@
     hint = null,
     hintQueue = [],
     seenHints = loadHints();
+  // The bot comes after the last turret in the build bar.
+  const BOT_KEY = TURRETS.length;
   const loadout = document.querySelector('.loadout');
   // Each hint is shown once ever, and goes away as soon as the player does what it says.
   const HINT_TIME = 12,
@@ -104,12 +109,17 @@
       scrap: { text: 'WALK OVER SCRAP TO PICK IT UP  ·  YOU BUY THINGS WITH IT' },
       build: { text: 'PRESS 1, THEN CLICK OR DRAG TO BUILD TURRETS', done: () => towers.length > 0 },
       gun: { text: 'PRESS E TO MAKE YOUR GUN STRONGER', done: () => weaponLevels.some((level) => level > 1) },
-      bot: { text: 'PRESS 6 TO HIRE A BOT  ·  IT FIXES TURRETS BETWEEN ROUNDS', done: () => bots.length > 0 },
+      bot: { text: 'PRESS ' + BOT_KEY + ' TO HIRE A BOT  ·  IT FIXES TURRETS BETWEEN ROUNDS', done: () => bots.length > 0 },
       fix: { text: 'POINT AT A DAMAGED TURRET AND PRESS F TO FIX IT' },
       captured: { text: 'A RED TURRET WORKS FOR THE DEAD  ·  SHOOT IT TO TAKE IT BACK' },
       brute: { text: 'BIG ONES WITH YELLOW HELMETS BREAK YOUR TURRETS' },
       exploder: { text: 'GLOWING ONES EXPLODE  ·  SHOOT THEM FROM FAR AWAY' },
       spitter: { text: 'PURPLE ONES SPIT ACID  ·  KEEP MOVING' },
+      poison: { text: 'GREEN FLASKS SPILL POISON GAS  ·  STAY OUT OF IT' },
+      healing: { text: 'PINK FLASKS HEAL YOU  ·  STAND IN THE CLOUD' },
+      frost: { text: 'BLUE FLASKS SLOW EVERYONE IN THE CLOUD' },
+      fire: { text: 'ORANGE FLASKS BURN YOU AND THE DEAD' },
+      shielder: { text: 'SHIELDS STOP BULLETS  ·  GET BEHIND THEM OR USE THE BAT' },
       grabber: { text: 'TEAL ONES GRAB YOU  ·  ONLY A TEAMMATE CAN SHOOT YOU FREE' },
       power: { text: 'TWO PLAYERS: STAND ON THE LEFT AND RIGHT SWITCH TOGETHER' },
     };
@@ -130,10 +140,10 @@
       ['Q', 'CHANGE WEAPON'],
       ['R', 'RELOAD EARLY'],
       ['E', 'UPGRADE THIS WEAPON'],
-      ['1 - 5', 'BUILD TURRETS, CLICK OR DRAG'],
+      ['1 - ' + (BOT_KEY - 1), 'BUILD TURRETS, CLICK OR DRAG'],
       ['F', 'FIX OR LEVEL UP THE TURRET YOU POINT AT'],
       ['X', 'SELL THE TURRET YOU POINT AT'],
-      ['6', 'HIRE A REPAIR BOT'],
+      [String(BOT_KEY), 'HIRE A REPAIR BOT'],
       ['ENTER', 'START THE NEXT ROUND NOW'],
       ['M', 'SOUND ON OR OFF'],
     ],
@@ -391,6 +401,11 @@
     },
     frost() {
       tone('sine', 1500, 2300, 0.18, 0.06);
+    },
+    tesla() {
+      noise(5200, 0.12, 0.25);
+      tone('sawtooth', 1700, 140, 0.14, 0.1);
+      tone('square', 90, 60, 0.12, 0.12);
     },
     mortar() {
       noise(500, 0.2, 0.4);
@@ -1033,6 +1048,8 @@
         [-9, -16, 18, 2, '#f0c56a'],
         [-11, -12, 22, 2, '#a87a28'],
       );
+    if (e.type === 'shielder')
+      parts.push([-9, -17, 18, 6, '#28323d'], [-9, -17, 18, 2, '#4d5f70'], [-9, -11, 18, 2, '#7fa3b8']);
     if (e.type === 'boss')
       parts.push(
         [-10, -16, 20, 4, '#483b34'],
@@ -1043,6 +1060,22 @@
         [-2, 5, 4, 3, '#d9a441'],
       );
     return parts;
+  }
+  function drawShield(e) {
+    const left = e.shield / e.shieldMax;
+    ctx.save();
+    ctx.translate(snap(e.x + Math.cos(e.face) * 15), snap(e.y + Math.sin(e.face) * 12));
+    ctx.rotate(e.face);
+    drawParts([
+      [-3, -15, 7, 30, '#131b21'],
+      [-2, -14, 5, 28, left > 0.5 ? '#7d99ab' : '#6b7780'],
+      [1, -14, 2, 28, '#c3dbe8'],
+      [-2, -5, 5, 10, '#2c3f4c'],
+    ]);
+    // Cracks show how much it still takes.
+    if (left < 0.7) drawParts([[-2, -11, 5, 1.5, '#131b21'], [0, -11, 1.5, 5, '#131b21']]);
+    if (left < 0.4) drawParts([[-2, 8, 5, 1.5, '#131b21'], [-1, 6, 1.5, 6, '#131b21']]);
+    ctx.restore();
   }
   function drawEnemy(e) {
     const s = enemyScale(e),
@@ -1064,12 +1097,15 @@
         }
       };
     drawShadow(e.x, e.y + 14 * s, 13 * s);
+    const shieldBehind = Math.sin(e.face) < 0;
+    if (e.shield > 0 && shieldBehind) drawShield(e);
     posed(e, () => {
       const behind = Math.sin(angle) < 0;
       if (reaching && behind) arms();
       drawParts(enemyParts(e, colors, reaching));
       if (reaching && !behind) arms();
     });
+    if (e.shield > 0 && !shieldBehind) drawShield(e);
   }
   // Falls away from the shot, slides a little, then bleeds out.
   function drawCorpse(c) {
@@ -1112,8 +1148,50 @@
       }
     });
   }
+  // Hangs at the hip, so you can see what a zombie will spill before you shoot it.
+  function drawFlask(e) {
+    const { color } = POTIONS[e.potion];
+    posed(e, () => {
+      glow(9, 7, 13, color, 0.55);
+      rect(7, 0, 4, 3, '#c9b896');
+      rect(5, 3, 8, 9, '#10181a');
+      rect(6, 4, 6, 7, color);
+      rect(7, 5, 1, 3, '#ffffff');
+    });
+  }
+  function drawCloud(c) {
+    const { color } = POTIONS[c.potion],
+      // Spreads quickly, then thins out during its last second.
+      size = CLOUD.radius * Math.min(1, 0.4 + (CLOUD.time - c.time) * 2),
+      strength = clamp(c.time, 0, 1);
+    ctx.save();
+    ctx.globalAlpha = 0.5 * strength;
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.26 + last / 2600,
+        r = size * (0.62 + Math.sin(last / 500 + i * 2) * 0.06);
+      ctx.drawImage(
+        glowSprite(color),
+        c.x + Math.cos(a) * size * 0.4 - r,
+        c.y + Math.sin(a) * size * 0.4 - r,
+        r * 2,
+        r * 2,
+      );
+    }
+    // The edge shows exactly how far the cloud reaches.
+    ctx.globalAlpha = 0.45 * strength;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, size, 0, 7);
+    ctx.stroke();
+    ctx.restore();
+  }
   function drawHealthBar(e) {
     const boss = e.type === 'boss';
+    if (e.shield > 0) {
+      rect(e.x - 15, e.y - 32, 30, 5, '#0a0e0c');
+      rect(e.x - 14, e.y - 31, 28 * (e.shield / e.shieldMax), 3, '#8fc7e6');
+    }
     if (e.hp >= e.max && !boss) return;
     const width = boss ? 64 : 28,
       x = e.x - width / 2,
@@ -1292,6 +1370,13 @@
       drawParts([
         [-8, -8 + kick / 2, 16, 14, barrel],
         [-5, -5 + kick / 2, 10, 8, '#171d18'],
+      ]);
+    } else if (t.type === 6) {
+      drawParts([
+        [-3, -16, 6, 20, '#3a3358'],
+        [-8, -6, 16, 3, barrel],
+        [-6, -11, 12, 3, barrel],
+        [-5, -20, 10, 7, t.flash > 0 ? '#ffffff' : barrel],
       ]);
     } else {
       ctx.rotate(t.angle);
@@ -1533,6 +1618,7 @@
       else add(b.x, b.y, 42, b.color, 0.65, 0.4);
     for (const p of particles) {
       if (p.ring) add(p.x, p.y, detail ? 120 : 210, '#ff9447', p.life / 0.25, (0.6 * p.life) / 0.25);
+      if (p.points) for (const [x, y] of p.points.slice(1)) add(x, y, 55, p.color, 0.5, 0.25);
       if (p.beam) {
         add(p.tx, p.ty, 75, p.color, 0.7, 0.4);
         add((p.x + p.tx) / 2, (p.y + p.ty) / 2, 90, p.color, 0.4, 0.2);
@@ -1734,8 +1820,31 @@
       ctx.restore();
     }
   }
+  // A jagged line that changes shape every frame.
+  function drawLightning({ points, color }) {
+    ctx.beginPath();
+    ctx.moveTo(...points[0]);
+    for (let i = 1; i < points.length; i++) {
+      const [ax, ay] = points[i - 1],
+        [bx, by] = points[i],
+        steps = Math.max(2, Math.round(Math.hypot(bx - ax, by - ay) / 16));
+      for (let n = 1; n < steps; n++)
+        ctx.lineTo(ax + ((bx - ax) * n) / steps + rand(-6, 6), ay + ((by - ay) * n) / steps + rand(-6, 6));
+      ctx.lineTo(bx, by);
+    }
+    for (const [width, stroke] of [
+      [7, color + '55'],
+      [3, color],
+      [1, '#ffffff'],
+    ]) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+  }
   function drawParticle(p) {
-    if (p.beam) {
+    if (p.points) drawLightning(p);
+    else if (p.beam) {
       for (const [width, color] of [
         [8, p.color + '55'],
         [3, p.color],
@@ -1847,7 +1956,9 @@
     effects.drawDebris(ctx);
     effects.drawSmoke(ctx);
     drawLighting();
+    for (const c of clouds) drawCloud(c);
     for (const e of standing) drawEnemyGlow(e);
+    for (const e of standing) if (e.potion) drawFlask(e);
     for (const e of standing) drawHealthBar(e);
     for (const t of towers) drawTurretStatus(t);
     for (const b of bots) if (b.inside) drawBotStatus(b);
@@ -1972,9 +2083,9 @@
     if (sim.unlocked(GUN_UPGRADE)) text('E UPGRADE / ' + sim.upgradeCost(player), 290, 582, 10, '#e9a963');
     for (let type = 1; type < TURRETS.length; type++) {
       if (!sim.unlocked(TURRETS[type])) continue;
-      const x = 396 + (type - 1) * 77,
+      const x = 392 + (type - 1) * 68,
         price = sim.turretPrice(type);
-      if (build === type) rect(x - 5, 566, 74, 24, '#39463a');
+      if (build === type) rect(x - 4, 566, 66, 24, '#39463a');
       text(type + ' ' + TURRETS[type].name, x, 577, 10, build === type ? '#f5c27e' : '#b8c2ac');
       text('◆ ' + price, x + 12, 588, 9, scrap >= price ? '#efc477' : '#7d6a5c');
     }
@@ -1983,10 +2094,10 @@
   }
   function drawBotOffer() {
     const botsFull = bots.length >= BOT.max;
-    text('6 BOT ' + bots.length + '/' + BOT.max, 781, 577, 10, '#b8c2ac');
+    text(BOT_KEY + ' BOT ' + bots.length + '/' + BOT.max, 800, 577, 10, '#b8c2ac');
     text(
       botsFull ? 'MAX' : '◆ ' + sim.botPrice(),
-      793,
+      812,
       588,
       9,
       !botsFull && scrap >= sim.botPrice() ? '#efc477' : '#7d6a5c',
@@ -2044,6 +2155,7 @@
       towers,
       bots,
       shells,
+      clouds,
       mutations,
       floor,
       wave,
@@ -2455,12 +2567,12 @@
       return;
     }
     if (state === 'playing') {
-      const actions = { q: ['swap'], r: ['reload'], e: ['upgrade'], 6: ['hire'] };
+      const actions = { q: ['swap'], r: ['reload'], e: ['upgrade'], [BOT_KEY]: ['hire'] };
       if (actions[k]) send(...actions[k]);
       if (k === 'q') build = 0;
       if (k === 'f') send('improve', mouse.x, mouse.y);
       if (k === 'x') send('sell', mouse.x, mouse.y);
-      if (k.length === 1 && '12345'.includes(k)) pickTurret(Number(k));
+      if (k.length === 1 && k >= '1' && k < String(BOT_KEY)) pickTurret(Number(k));
     }
     if (k === 'escape') {
       if (build) build = 0;
@@ -2512,10 +2624,10 @@
     if (buildOpen)
       for (const button of $('t-tools').children) {
         const type = Number(button.dataset.tool),
-          tool = type === 6 ? BOT : TURRETS[type],
-          full = type === 6 && bots.length >= BOT.max,
-          price = type === 6 ? sim.botPrice() : sim.turretPrice(type),
-          label = (type === 6 ? 'BOT' : tool.name) + '\n' + (full ? 'MAX' : '◆' + price);
+          tool = type === BOT_KEY ? BOT : TURRETS[type],
+          full = type === BOT_KEY && bots.length >= BOT.max,
+          price = type === BOT_KEY ? sim.botPrice() : sim.turretPrice(type),
+          label = (type === BOT_KEY ? 'BOT' : tool.name) + '\n' + (full ? 'MAX' : '◆' + price);
         button.hidden = !sim.unlocked(tool);
         if (button.textContent !== label) button.textContent = label;
         button.classList.toggle('chosen', build === type);
@@ -2589,7 +2701,7 @@
     });
     press('t-tools', (e) => {
       const type = Number(e.target.dataset.tool);
-      if (type === 6) send('hire');
+      if (type === BOT_KEY) send('hire');
       else if (type && type !== build) {
         pickTurret(type);
         if (build) lastBuilt = build;
