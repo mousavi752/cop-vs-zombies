@@ -1,95 +1,154 @@
-// Generated soundtrack: hard techno with rave melodies and a guitar layer.
+// Generated soundtrack: ten songs, each in its own style with its own instruments.
 // Songs are shuffled. Each one plays through once, then the next takes over, and none returns until all have played.
 // An intensity value from 0 to 1 adds layers, brightness and speed.
 //
-// Patterns have 16 steps. '.' is a rest, 'x' is a hit, 'o' is an open hat, and '-' holds the note before it.
-// Notes are base 36 digits (0-9, then a-z) in semitones: above the song's root for `hook` and `lead`, above the
-// bar's root for `bass`, `acid` and `strum`. A `strum` digit is a guitar power chord.
-// Every song is 8 bars long and plays in four sections: drive, drop, build, drop.
-const SECTIONS = ['drive', 'drop', 'build', 'drop'];
+// A song is a list of parts. `play` names an instrument from createMusic, and one of these says what it plays:
+//   hits    drum steps. 'x' is a hit and 'o' a soft one.
+//   notes   base 36 digits (0-9, then a-z) in semitones above the song's root, or above the bar's root with `follow`.
+//   arp     digits that pick a note of the bar's chord, going up an octave after the last one.
+//   strike  every 'x' plays the bar's whole chord.
+// '.' is a rest and '-' holds the note before it. A list holds one pattern per bar and starts over when it runs out.
+//
+// `form` is the order of sections, 8 bars each: g groove, b breakdown, r rise, d drop, s solo. `in` limits a part to
+// some of them, and `above` to a minimum intensity. `at` is the octave as a multiple of the root.
+// `pump` is how far a kick pushes the synths down (1 is not at all), and `room` the amount of reverb.
 const TRACKS = [
   {
-    // The Holding Cells: a pounding rave anthem in C sharp minor.
+    name: 'The Holding Cells',
+    style: 'hard techno',
     bpm: [144, 158],
-    swing: 0,
     root: 34.65,
-    roots: [0, -4, 3, -2, 0, -4, 3, -2],
+    volume: 1,
+    pump: 0.4,
+    room: 0.1,
+    form: 'gdrd',
+    roots: [0, -4, 3, -2],
     chords: [
       [0, 3, 7, 12],
       [0, 3, 8, 12],
       [3, 7, 10, 15],
       [2, 5, 10, 14],
     ],
-    strum: '..0-..0-..0-..0-',
-    bass: ['.000.000.000.00c'],
-    acid: '0.0c.0o.0c0.7.c0',
-    stab: '..x..x....x..x..',
-    hook: ['c..7..f.e..c..7.', 'c..8..f.e..c..8.', 'a..7..f.e..a..7.', 'a..5..e.c..a..5.'],
-    lead: [
-      'j-----h-f---e-c-',
-      'f---------c-e-f-',
-      'j-----h-f---h-j-',
-      'h-----e---------',
-      'o-----m-j---h-f-',
-      'k-----j-f-------',
-      'm-----j-f---h-j-',
-      'h---j-h-e---a---',
+    parts: [
+      { play: 'kick', hits: 'x...x...x...x...', in: 'gd' },
+      { play: 'snare', hits: '....x.......x...', in: 'gd' },
+      { play: 'hat', hits: 'x...x...x...x..x', in: 'gd' },
+      { play: 'openHat', hits: '..x...x...x...x.', in: 'gd' },
+      { play: 'ride', hits: 'x.x.x.x.x.x.x.x.', in: 'd' },
+      { play: 'growl', notes: '.000.000.000.00c', in: 'g' },
+      { play: 'growl', notes: '.000.000.000.00c', follow: true, in: 'd' },
+      { play: 'acid', notes: '0.0c.0o.0c0.7.c0', at: 4, volume: 0.45, in: 'gr' },
+      { play: 'guitars', notes: '..0-..0-..0-..0-', follow: true, in: 'd' },
+      { play: 'stab', strike: '..x..x....x..x..', at: 8, volume: 0.14, in: 'd' },
+      {
+        play: 'keys',
+        notes: ['c..7..f.e..c..7.', 'c..8..f.e..c..8.', 'a..7..f.e..a..7.', 'a..5..e.c..a..5.'],
+        at: 8,
+        volume: 0.24,
+        echo: true,
+        in: 'r',
+      },
+      { play: 'pad', strike: 'x---------------', at: 8, volume: 0.06, in: 'rd' },
+      {
+        play: 'brass',
+        notes: [
+          'j-----h-f---e-c-',
+          'f---------c-e-f-',
+          'j-----h-f---h-j-',
+          'h-----e---------',
+          'o-----m-j---h-f-',
+          'k-----j-f-------',
+          'm-----j-f---h-j-',
+          'h---j-h-e---a---',
+        ],
+        at: 8,
+        volume: 0.27,
+        wide: true,
+        echo: true,
+        in: 'd',
+      },
     ],
-    kick: 'x...x...x...x...',
-    snare: '....x.......x...',
-    hat: 'x.o.x.o.x.o.x.ox',
-    metal: '................',
   },
   {
-    // The Drainage: dark acid techno in B minor that keeps leaning on the half step.
-    bpm: [142, 158],
-    swing: 0.06,
+    name: 'The Drainage',
+    style: 'dubstep',
+    bpm: [138, 148],
     root: 30.87,
-    roots: [0, -4, -2, 0, 0, -4, -2, 1],
+    volume: 0.95,
+    pump: 0.6,
+    room: 0.35,
+    form: 'gdbd',
+    roots: [0, 0, -4, -4, -2, -2, 0, 1],
     chords: [
       [0, 3, 7, 12],
-      [0, 3, 8, 12],
-      [2, 5, 10, 14],
-      [0, 3, 7, 12],
       [0, 3, 7, 12],
       [0, 3, 8, 12],
+      [0, 3, 8, 12],
       [2, 5, 10, 14],
+      [2, 5, 10, 14],
+      [0, 3, 7, 12],
       [1, 5, 8, 13],
     ],
-    strum: '0-....0-..0-....',
-    bass: ['..0c..00..0c.0c0'],
-    acid: '0c.0.c0.0o.0c.7.',
-    stab: 'x..x....x..x..x.',
-    hook: [
-      'c.d.c...7.8.7...',
-      'c.f.c...8.a.8...',
-      'a.e.a...5.7.5...',
-      'c.d.c...7.8.7.3.',
-      'c.d.c...7.8.7...',
-      'c.f.c...8.a.8...',
-      'a.e.a...5.7.5...',
-      'd.h.d...8.a.8.5.',
+    parts: [
+      { play: 'boom', hits: ['x.....x.........', 'x.........x..x..'], in: 'gd' },
+      { play: 'crack', hits: '........x.......', in: 'gd' },
+      { play: 'hat', hits: ['x..x..x...x..x..', 'x..x..x...x.xxxx'], in: 'gd' },
+      { play: 'rim', hits: '...x......x..x..', in: 'gb' },
+      { play: 'sub', notes: ['0-------....0---', '0-----------....'], follow: true, in: 'gb' },
+      // The wobble's speed changes from bar to bar. `rates` counts wobbles per beat.
+      {
+        play: 'wobble',
+        notes: ['0-------..0-3---', '0---..0-0---c-a-', '0-------..0-7---', '0-0-0---c---..0-'],
+        follow: true,
+        rates: [1.5, 3, 2, 4],
+        in: 'd',
+      },
+      { play: 'choir', strike: 'x---------------', at: 8, volume: 0.1, in: 'bd' },
+      {
+        play: 'bell',
+        notes: [
+          'c-----j---f-----',
+          '....e-----c-----',
+          'k-----j---f-----',
+          '....h-----c-----',
+          'm-----h---e-----',
+          '....h-----a-----',
+          'c-----f---j-----',
+          'k-----h---d-----',
+        ],
+        at: 8,
+        volume: 0.32,
+        echo: true,
+        in: 'gb',
+      },
+      {
+        play: 'square',
+        notes: [
+          'c.......d.c.....',
+          '......f...c.....',
+          'c.......d.c.....',
+          '......8...c.....',
+          'a.......c.a.....',
+          '......e...a.....',
+          'c.......d.c.....',
+          'd...h...k.......',
+        ],
+        at: 16,
+        volume: 0.08,
+        echo: true,
+        in: 'd',
+      },
     ],
-    lead: [
-      'c-c-..f-h-f-c---',
-      'k---j-h-f-----c-',
-      'e-e-..h-j-h-e---',
-      'j-----h-f---c---',
-      'c-c-..f-h-f-j---',
-      'o---m-k-f-----k-',
-      'm---k-h-e---h---',
-      'p---k---h---d---',
-    ],
-    kick: 'x...x...x...x.x.',
-    snare: '....x..x.x..x...',
-    hat: 'xxoxxxoxxxoxxxoo',
-    metal: '..............x.',
   },
   {
-    // The Boiler Room: flat-out rave techno in C minor, hammered on steel.
-    bpm: [150, 166],
-    swing: 0,
+    name: 'The Boiler Room',
+    style: 'industrial metal',
+    bpm: [122, 136],
     root: 32.7,
+    volume: 1.2,
+    pump: 0.9,
+    room: 0.12,
+    form: 'gdsd',
     roots: [0, 0, -4, -2, 0, 0, 5, 7],
     chords: [
       [0, 3, 7, 12],
@@ -99,87 +158,108 @@ const TRACKS = [
       [0, 3, 7, 12],
       [0, 3, 7, 12],
       [0, 5, 8, 12],
-      [2, 5, 7, 11],
+      [2, 7, 11, 14],
     ],
-    strum: '..0-..0---..0-0-',
-    bass: ['.0c0.0c0.0c0.0cc', '.0c0.0c0.0c0.c7c'],
-    acid: '0.c00.c00.o0c.7c',
-    stab: 'x..x..x...x..x..',
-    hook: [
-      'c.jcf.jcc.jcf.h.',
-      'c.jcf.jcc.jcf.h.',
-      'c.kcf.kcc.kcf.h.',
-      'a.hae.haa.hae.h.',
-      'c.jcf.jcc.jcf.h.',
-      'c.jcf.jcc.jcf.h.',
-      'c.hck.hcc.hck.h.',
-      'b.jbe.jbb.jbe.h.',
+    parts: [
+      { play: 'thud', hits: ['x.xx..xx..xx..x.', 'x.xx..xx..xxxxxx'] },
+      { play: 'crack', hits: '....x.......x...' },
+      { play: 'clank', hits: 'x..x..x...x..x..', in: 'gs' },
+      { play: 'openHat', hits: 'x...x...x...x...', in: 'gd' },
+      { play: 'ride', hits: 'x.x.x.x.x.x.x.x.', in: 's' },
+      { play: 'guitars', notes: ['0.00..00..00..3-', '0.00..00..00..1-'], follow: true, in: 'gd' },
+      { play: 'guitars', notes: '0---------------', follow: true, in: 's' },
+      { play: 'pick', notes: ['0.00..00..00..3-', '0.00..00..00..1-'], follow: true, at: 2, volume: 0.9 },
+      { play: 'choir', strike: 'x-------x-------', at: 8, volume: 0.06, in: 'd' },
+      {
+        play: 'solo',
+        notes: [
+          'c---f-c-j-----h-',
+          'f-e-c-7---------',
+          'c-f-k-j-h-f-h-j-',
+          'h---f-e-h---j---',
+          'o---m-j-f-h-j-m-',
+          'j-h-f-c-f-e-c---',
+          'k-m-o-k-h-k-o-r-',
+          'q-----n-j-n-q---',
+        ],
+        at: 8,
+        in: 's',
+      },
     ],
-    lead: [
-      'c---f-c-j-----h-',
-      'f---e-c-7-------',
-      'c---f-c-k-----j-',
-      'h---f-e-h---j---',
-      'o---m-j-f-----h-',
-      'j---h-f-c-------',
-      'h-h-.h.h-.f-h-k-',
-      'j-j-.j.j-.n-q---',
-    ],
-    kick: 'x...x...x...x...',
-    snare: '....x.......x...',
-    hat: 'x.o.x.o.x.o.x.o.',
-    metal: 'x..x..x...x..x..',
   },
   {
-    // Riot Line: broken-beat rave in E minor with slow two-bar chords.
-    bpm: [140, 154],
-    swing: 0,
+    name: 'Riot Line',
+    style: 'big beat funk',
+    bpm: [110, 122],
     root: 41.2,
-    roots: [0, 0, -4, -4, 3, 3, -2, -2],
+    volume: 1.35,
+    pump: 0.95,
+    room: 0.08,
+    form: 'gdbd',
+    roots: [0, 0, 0, 0, 5, 5, 3, -2],
     chords: [
-      [0, 3, 7, 12],
-      [0, 3, 7, 12],
-      [0, 3, 8, 12],
-      [0, 3, 8, 12],
-      [3, 7, 10, 15],
-      [3, 7, 10, 15],
-      [2, 5, 10, 14],
-      [2, 5, 10, 14],
+      [0, 3, 7, 10],
+      [0, 3, 7, 10],
+      [0, 3, 7, 10],
+      [0, 3, 7, 10],
+      [0, 3, 5, 9],
+      [0, 3, 5, 9],
+      [3, 7, 10, 14],
+      [2, 5, 8, 10],
     ],
-    strum: '0--0--0-....0-0-',
-    bass: ['0--0--0-..0.0-c-'],
-    acid: '0..c..0.7..c.0a.',
-    stab: '....x..x....x...',
-    hook: [
-      'c..j..f.c..f..j.',
-      'c..j..f.c..a..7.',
-      'c..k..f.c..f..k.',
-      'c..k..f.c..8..c.',
-      'f..m..j.f..j..m.',
-      'f..m..j.f..a..f.',
-      'e..m..h.e..h..m.',
-      'e..m..h.a..e..h.',
+    parts: [
+      { play: 'thud', hits: ['x.x...x...x..x..', 'x.x....x..x.....'], in: 'gd' },
+      { play: 'crack', hits: ['....x..o.o..x..o', '....x..o.o.ox.oo'], in: 'gd' },
+      { play: 'clap', hits: '....x.......x...', in: 'bd' },
+      { play: 'shaker', hits: 'xoxoxoxoxoxoxoxo' },
+      { play: 'openHat', hits: '......x.......x.', in: 'd' },
+      { play: 'slap', notes: ['0..0..c..0.0a.c.', '0..0..c.a.7.5.3.'], follow: true, at: 2, volume: 0.42 },
+      { play: 'organ', strike: ['..x..x....x..x..', '..x..x..x...x...'], at: 8, volume: 0.12, in: 'bd' },
+      {
+        play: 'brass',
+        notes: [
+          'c.c...f.e.c.....',
+          '........7.a.c-..',
+          'c.c...f.e.c.....',
+          'j---i.h.f.c.....',
+          'h.h...k.j.h.....',
+          '........c.f.h-..',
+          'j.j...m.j.h.f.c.',
+          'h---....a.a.c...',
+        ],
+        at: 8,
+        volume: 0.22,
+        wide: true,
+        in: 'd',
+      },
+      {
+        play: 'organ',
+        notes: [
+          'c-------f---h---',
+          'i-h-f-----c-----',
+          'a---c-----------',
+          '....f-h-j---h-f-',
+          'h-------k---h---',
+          'f-----c---------',
+          'j---m---j---h---',
+          'e---h---a-------',
+        ],
+        at: 8,
+        volume: 0.17,
+        echo: true,
+        in: 'b',
+      },
     ],
-    lead: [
-      'c---j---h-f-e-f-',
-      'c---------7-a---',
-      'c---k---j-h-f-h-',
-      'f-------c---8---',
-      'j---m---j-h-f---',
-      'j-------f---a---',
-      'h---m---k-j-h---',
-      'e-------h-e-a---',
-    ],
-    kick: 'x.....x...x...x.',
-    snare: '....x..x.x..x...',
-    hat: 'x.x.x.o.x.x.x.o.',
-    metal: '................',
   },
   {
-    // Contraband: a snaking F sharp melody with a major third over a flat second.
-    bpm: [146, 160],
-    swing: 0,
+    name: 'Contraband',
+    style: 'desert percussion',
+    bpm: [98, 112],
     root: 46.25,
+    volume: 1.15,
+    pump: 1,
+    room: 0.25,
+    form: 'gdbd',
     roots: [0, 0, 1, 0, 0, 0, 1, -2],
     chords: [
       [0, 4, 7, 12],
@@ -191,40 +271,77 @@ const TRACKS = [
       [1, 5, 8, 13],
       [1, 5, 10, 13],
     ],
-    strum: '..0-..00..0-..0-',
-    bass: ['..00..00..00..0c'],
-    acid: '0.0c.00.c.0.0c0.',
-    stab: '..x...x...x..x..',
-    hook: [
-      'c.d.g.d.c...7.8.',
-      'c.d.g.h.g.d.c...',
-      'd.h.k.h.d...8.d.',
-      'g.d.c...7.8.7...',
-      'c.d.g.d.c...7.8.',
-      'j.h.g.h.g.d.c...',
-      'k.j.h.d.h...d...',
-      'm.k.h.d.a...d...',
+    parts: [
+      { play: 'dum', hits: 'x.......x.......', in: 'gd' },
+      { play: 'tek', hits: ['..x.oox..o..x.oo', '..x.oox.oo.ox.xx'], in: 'gd' },
+      { play: 'dum', hits: 'x.....x.........', in: 'b' },
+      { play: 'shaker', hits: 'o.x.o.x.o.x.o.x.' },
+      { play: 'boom', hits: 'x.....x...x.....', in: 'd' },
+      { play: 'clap', hits: '....x.......x...', in: 'd' },
+      { play: 'upright', notes: ['0---..0-0---7---', '0---..0-0---c---'], follow: true, at: 2, volume: 0.9 },
+      { play: 'strings', notes: '0---------------', at: 4, volume: 0.1, in: 'gb' },
+      {
+        play: 'pluck',
+        notes: [
+          'g.ghg.d.c...7.8.',
+          'c.cdc.8.7-------',
+          'd.dhd.c.8...d.h.',
+          'g.d.c.d.c-------',
+          'j.jkj.h.g...h.j.',
+          'o.k.j.h.g-------',
+          'k.jkh.d.h...k.h.',
+          'm.k.h.d.a...d...',
+        ],
+        at: 8,
+        volume: 1.2,
+        echo: true,
+        in: 'gd',
+      },
+      {
+        play: 'flute',
+        notes: [
+          'j-------k-j-h-g-',
+          'h---g-----------',
+          'k-----m-k-h-----',
+          'g-h-g-d-c-------',
+          'o-------m-k-j---',
+          'k-j-h-g---------',
+          'h---k---m---k-h-',
+          'm---k-h-d-------',
+        ],
+        at: 8,
+        volume: 0.22,
+        echo: true,
+        in: 'b',
+      },
+      {
+        play: 'strings',
+        notes: [
+          'g-------d-c-----',
+          'c-------7-------',
+          'd-------8---d---',
+          'g---d---c-------',
+          'j-------g---h---',
+          'o-------j-------',
+          'k-------h-------',
+          'm-------h---d---',
+        ],
+        at: 8,
+        volume: 0.14,
+        wide: true,
+        in: 'd',
+      },
     ],
-    lead: [
-      'g---h-g-d-c-----',
-      'j---k-j-h-g-----',
-      'k---j-h-d---h---',
-      'g-d-c-------7---',
-      'o---m-k-j---g---',
-      'j-k-j-h-g-h-j---',
-      'k-m-k-h-d---k---',
-      'm---h---d-h-d---',
-    ],
-    kick: 'x...x...x...x...',
-    snare: '....x..x....x.x.',
-    hat: 'x.oxx.o.x.oxx.o.',
-    metal: '...x......x.....',
   },
   {
-    // First Light: soaring, hopeful trance in D minor. The bass only plays off the beat.
-    bpm: [138, 152],
-    swing: 0,
+    name: 'First Light',
+    style: 'uplifting trance',
+    bpm: [134, 146],
     root: 36.71,
+    volume: 1,
+    pump: 0.35,
+    room: 0.3,
+    form: 'gbrd',
     roots: [-4, -2, 0, 0, -4, -2, 3, 7],
     chords: [
       [0, 3, 8, 12],
@@ -236,175 +353,266 @@ const TRACKS = [
       [3, 7, 10, 15],
       [2, 7, 11, 14],
     ],
-    strum: '0-------0-----0-',
-    bass: ['..0-..0-..0-..0-'],
-    acid: '0.c.7.c.0.c.7.c.',
-    stab: 'x..x..x..x..x.x.',
-    hook: [
-      'c.f.k.f.c.f.k.f.',
-      'a.e.h.e.a.e.h.e.',
-      'c.f.j.f.c.f.j.f.',
-      'c.f.j.o.j.f.c.f.',
-      'c.f.k.f.c.f.k.f.',
-      'a.e.h.m.h.e.a.e.',
-      'a.f.j.m.j.f.a.f.',
-      'b.e.j.n.j.e.b.e.',
+    parts: [
+      { play: 'kick', hits: 'x...x...x...x...', in: 'gd' },
+      { play: 'clap', hits: '....x.......x...', in: 'gd' },
+      { play: 'openHat', hits: '..x...x...x...x.', in: 'gd' },
+      { play: 'shaker', hits: 'xoxoxoxoxoxoxoxo', in: 'd' },
+      { play: 'synthBass', notes: '..00..00..00..0c', follow: true, at: 2, volume: 0.5, in: 'gd' },
+      { play: 'sub', notes: '0---------------', follow: true, in: 'b' },
+      { play: 'keys', arp: ['0246420246420246', '0123456543210123'], at: 8, volume: 0.17, echo: true },
+      { play: 'strings', strike: 'x---------------', at: 8, volume: 0.1, in: 'br' },
+      { play: 'supersaw', strike: '..x-..x-..x-..x-', at: 8, volume: 0.085, in: 'd' },
+      {
+        play: 'keys',
+        notes: [
+          'f-------k---j---',
+          'h-------e-------',
+          'j-----h-f-------',
+          'c---e---f-------',
+          'f-------k---o---',
+          'm-------h-------',
+          'j-----m-j-------',
+          'n-------q-------',
+        ],
+        at: 16,
+        volume: 0.32,
+        echo: true,
+        in: 'b',
+      },
+      {
+        play: 'supersaw',
+        notes: [
+          'f---k---j-h-f---',
+          'e---h---m---h---',
+          'j-----h-f---c---',
+          'c-e-f---j-------',
+          'o---m-k-f---k---',
+          'm---k-h-e---h---',
+          'j---m---f---j---',
+          'j---n---q---n---',
+        ],
+        at: 8,
+        volume: 0.17,
+        wide: true,
+        echo: true,
+        in: 'rd',
+      },
     ],
-    lead: [
-      'f---k---j-h-f---',
-      'e---h---m---h---',
-      'j-----h-f---c---',
-      'c-e-f---j-------',
-      'o---m-k-f---k---',
-      'm---k-h-e---h---',
-      'j---m---f---j---',
-      'j---n---q---n---',
-    ],
-    kick: 'x...x...x...x...',
-    snare: '....x.......x...',
-    hat: '..o...o...o...ox',
-    metal: '................',
   },
   {
-    // Night Stick: a swinging G minor stomp built on a bluesy guitar riff.
-    bpm: [136, 148],
-    swing: 0.18,
+    name: 'Night Stick',
+    style: 'electro swing',
+    bpm: [116, 128],
+    swing: 0.32,
     root: 49,
-    roots: [0, 0, 0, 0, 5, 5, 3, -2],
+    volume: 1.2,
+    pump: 0.85,
+    room: 0.12,
+    form: 'gdsd',
+    roots: [0, 0, 5, 0, -4, 7, 0, 7],
     chords: [
-      [0, 3, 7, 12],
-      [0, 3, 7, 12],
-      [0, 3, 7, 12],
-      [0, 3, 7, 12],
-      [0, 5, 8, 12],
-      [0, 5, 8, 12],
-      [3, 7, 10, 15],
-      [2, 5, 10, 14],
+      [0, 3, 7, 9],
+      [0, 3, 7, 9],
+      [0, 3, 5, 8],
+      [0, 3, 7, 9],
+      [0, 3, 6, 8],
+      [2, 5, 7, 11],
+      [0, 3, 7, 9],
+      [2, 5, 7, 11],
     ],
-    strum: '0-0-..3-0-..5-3-',
-    bass: ['0-0-..3-0-..5-3-'],
-    acid: '0..0.c..0..0.7.a',
-    stab: '....x.......x..x',
-    hook: [
-      'c...f.c.h.i.h.f.',
-      'c...a.c.........',
-      'c...f.c.h.i.h.f.',
-      'j...h.f.c.......',
-      'h...k.h.f.h.f.c.',
-      'h...f.h.........',
-      'j...m.j.h.f.....',
-      'h...e.h.a.......',
+    parts: [
+      { play: 'thud', hits: 'x...x...x...x...' },
+      { play: 'clap', hits: '....x.......x...', in: 'gd' },
+      { play: 'brush', hits: 'x..ox..ox..ox..o' },
+      { play: 'openHat', hits: '..x...x...x...x.', in: 'd' },
+      { play: 'rim', hits: '...x..x....x..x.', in: 's' },
+      {
+        play: 'upright',
+        notes: [
+          '0---3---5---6---',
+          '7---6---5---3---',
+          '0---3---5---7---',
+          '0---7---5---3---',
+          '0---4---7---a---',
+          '0---4---7---a---',
+          '0---3---7---c---',
+          '0---4---7---a---',
+        ],
+        follow: true,
+        at: 2,
+        volume: 1,
+      },
+      { play: 'piano', strike: '..x...x...x...x.', at: 8, volume: 0.2 },
+      {
+        play: 'brass',
+        notes: [
+          'c-.f-.j-i-h-f-c-',
+          'f-.c--..a.b.c-..',
+          'h-.k-.o-n-m-k-h-',
+          'j-----..c.d.e.f.',
+          'k-.j-.i-j-f-c---',
+          'j-.h-.e-b---....',
+          'c.f.j.o---j.l.j.',
+          'n---j---h-e-b---',
+        ],
+        at: 8,
+        volume: 0.26,
+        in: 'd',
+      },
+      {
+        play: 'bell',
+        notes: [
+          'o.l.j.f.h.i.j...',
+          '....j.i.h.f.c...',
+          'k.h.f.c.f.h.k...',
+          '....l.j.f.c.9...',
+          'c.f.i.k.i.f.c...',
+          'b.e.h.j.n...j...',
+          'o...l.j...f.h.i.',
+          'j.h.e.b.7.......',
+        ],
+        at: 8,
+        volume: 0.24,
+        echo: true,
+        in: 's',
+      },
+      { play: 'brass', strike: ['..........x.x-..', '................'], at: 8, volume: 0.13, in: 'd' },
     ],
-    lead: [
-      'c-..f-c-h---i-h-',
-      'f-c-a---c-------',
-      'c-..f-c-j---h-f-',
-      'h-f-c---a-c-----',
-      'h---k-h-f-h-----',
-      'k---j-h-f---c---',
-      'j---m-j-h-f-----',
-      'h---e---a---e---',
-    ],
-    kick: 'x...x...x..xx...',
-    snare: '....x.......x..x',
-    hat: 'x.xxx.xxx.xxx.ox',
-    metal: '....x.......x...',
   },
   {
-    // Code Three: drum and bass in F minor. The melody glides at half the speed of the drums.
-    bpm: [166, 176],
-    swing: 0,
+    name: 'Code Three',
+    style: 'drum and bass',
+    bpm: [168, 178],
     root: 43.65,
+    volume: 0.95,
+    pump: 0.75,
+    room: 0.25,
+    form: 'bdgd',
     roots: [0, 0, -4, -4, 5, 5, -2, 7],
     chords: [
-      [0, 3, 7, 12],
-      [0, 3, 7, 12],
-      [0, 3, 8, 12],
-      [0, 3, 8, 12],
-      [0, 5, 8, 12],
-      [0, 5, 8, 12],
-      [2, 5, 10, 14],
-      [2, 7, 11, 14],
+      [3, 7, 10, 14],
+      [3, 7, 10, 14],
+      [0, 3, 7, 8],
+      [0, 3, 7, 8],
+      [0, 3, 5, 8],
+      [0, 3, 5, 8],
+      [2, 5, 8, 10],
+      [2, 5, 7, 11],
     ],
-    strum: '0-------..0-----',
-    bass: ['0-----0---0-..c-', '0-----0-..0---7-'],
-    acid: '0...c..0..7..c..',
-    stab: 'x.....x.........',
-    hook: [
-      'c..f..j...f.c...',
-      'c..f..j...h.f...',
-      'c..f..k...f.c...',
-      'c..f..k...j.f...',
-      'c..h..k...h.c...',
-      'c..h..k...j.h...',
-      'a..e..h...e.a...',
-      'b..e..j...n.j...',
+    parts: [
+      { play: 'thud', hits: ['x.........x.....', 'x.x.......x..x..'], in: 'gd' },
+      { play: 'crack', hits: ['....x..o.o..x...', '....x..o.o..x.oo'], in: 'gd' },
+      { play: 'hat', hits: 'x.x.x.x.x.x.x.x.' },
+      { play: 'shaker', hits: '.o.o.o.o.o.o.o.o', in: 'gd' },
+      { play: 'rim', hits: '....x.......x...', in: 'b' },
+      { play: 'sub', notes: '0-------0-----0-', follow: true, in: 'b' },
+      { play: 'reese', notes: ['0-------..0-0---', '0-----0-..c---7-'], follow: true, at: 2, volume: 0.3, in: 'gd' },
+      { play: 'epiano', strike: ['x-----x---------', '..x-----..x-----'], at: 8, volume: 0.13, echo: true },
+      {
+        play: 'flute',
+        notes: [
+          'c-------f---j---',
+          'h-----f-c-------',
+          'k-------j---f---',
+          'c-----f-k-------',
+          'h-------k---o---',
+          'k-----h-c-------',
+          'm-------h---e---',
+          'n-------q---j---',
+        ],
+        at: 8,
+        volume: 0.24,
+        wide: true,
+        echo: true,
+        in: 'd',
+      },
+      {
+        play: 'square',
+        arp: ['0.2.4.2.', '0.2.4.6.'].map((bar) => bar + bar),
+        at: 16,
+        volume: 0.06,
+        echo: true,
+        in: 'g',
+      },
     ],
-    lead: [
-      'c-------f---j---',
-      'h-----f-c-------',
-      'k-------j---f---',
-      'c-----f-k-------',
-      'h-------k---o---',
-      'k-----h-c-------',
-      'm-------h---e---',
-      'n-------q---j---',
-    ],
-    kick: 'x.........x.....',
-    snare: '....x..x.x..x...',
-    hat: 'x.x.x.x.x.x.x.o.',
-    metal: '................',
   },
   {
-    // Lockdown: hypnotic techno in E flat dorian, with a three-against-four melody.
-    bpm: [142, 156],
-    swing: 0.04,
+    name: 'Lockdown',
+    style: 'synthwave',
+    bpm: [98, 110],
     root: 38.89,
-    roots: [0, 0, 5, 5, 0, 0, -2, 5],
+    volume: 1,
+    pump: 0.7,
+    room: 0.3,
+    form: 'gdbd',
+    roots: [0, 0, -4, -4, 3, 3, -2, -2],
     chords: [
       [0, 3, 7, 12],
       [0, 3, 7, 12],
-      [0, 5, 9, 12],
-      [0, 5, 9, 12],
-      [0, 3, 7, 12],
-      [0, 3, 7, 12],
+      [0, 3, 8, 12],
+      [0, 3, 8, 12],
+      [3, 7, 10, 15],
+      [3, 7, 10, 15],
       [2, 5, 10, 14],
-      [0, 5, 9, 12],
+      [2, 5, 10, 14],
     ],
-    strum: '..0..0..0..0..0-',
-    bass: ['.00..00..00..00c'],
-    acid: '0..0..c..0..7.c.',
-    stab: 'x..x..x..x..x...',
-    hook: [
-      'c..f..j..f..l.j.',
-      'c..f..j..h..f.e.',
-      'c..h..l..h..o.l.',
-      'c..h..l..j..h.f.',
-      'c..f..j..f..l.j.',
-      'c..f..j..m..j.f.',
-      'a..e..h..e..m.h.',
-      'c..h..l..o..l.h.',
+    parts: [
+      { play: 'thud', hits: 'x...x...x...x...', in: 'gd' },
+      { play: 'gated', hits: '....x.......x...', in: 'gd' },
+      { play: 'hat', hits: 'x.x.x.x.x.x.x.x.', in: 'gd' },
+      { play: 'tom', hits: ['................', '..........x..x.x'], in: 'gd' },
+      { play: 'synthBass', notes: '0.0c0.0c0.0c0.0c', follow: true, at: 2, volume: 0.55 },
+      { play: 'square', arp: '0123432101234321', at: 16, volume: 0.05, echo: true, in: 'gb' },
+      { play: 'strings', strike: 'x---------------', at: 8, volume: 0.08, in: 'bd' },
+      {
+        play: 'supersaw',
+        notes: [
+          'j-----h-f-------',
+          'h---f-e---c-----',
+          'k-----j-f-------',
+          'h---j---f-------',
+          'm-----j-h-------',
+          'j---h-f---c-----',
+          'h-----e-a-------',
+          'e---f---h-------',
+        ],
+        at: 8,
+        volume: 0.17,
+        wide: true,
+        echo: true,
+        in: 'd',
+      },
+      {
+        play: 'bell',
+        notes: [
+          'c-------j-------',
+          'h-------f-------',
+          'k-------f-------',
+          'c---------------',
+          'm-------j-------',
+          'h-------f-------',
+          'e-------h-------',
+          'm---------------',
+        ],
+        at: 8,
+        volume: 0.3,
+        echo: true,
+        in: 'b',
+      },
     ],
-    lead: [
-      'c--f--j---l-j---',
-      'h--f--e---c-----',
-      'l--j--h---c-h---',
-      'o--l--h---l-----',
-      'o--m--j---f-j---',
-      'm--j--f---e-c---',
-      'm--h--e---h-m---',
-      'l--h--c---h-l---',
-    ],
-    kick: 'x...x...x...x...',
-    snare: '............x...',
-    hat: 'xxo.xxo.xxo.xxox',
-    metal: '...x..x....x....',
   },
   {
-    // Last Rites: a galloping gothic organ chase in B flat minor.
-    bpm: [150, 164],
-    swing: 0,
+    // 12 steps a bar give this one its rolling waltz.
+    name: 'Last Rites',
+    style: 'gothic waltz',
+    bpm: [94, 110],
+    steps: 12,
     root: 29.14,
+    volume: 1.25,
+    pump: 1,
+    room: 0.5,
+    form: 'gdbd',
     roots: [0, 5, 7, 0, -4, 5, 7, 7],
     chords: [
       [0, 3, 7, 12],
@@ -416,45 +624,67 @@ const TRACKS = [
       [2, 7, 11, 14],
       [2, 7, 11, 14],
     ],
-    strum: '0-..00..0-..00..',
-    bass: ['0.000.000.000.00'],
-    acid: '0.c0..c00.c0..c.',
-    stab: 'x...x.x.x...x.x.',
-    hook: [
-      'cfjfcfjfcfjfcfjf',
-      'chkhchkhchkhchkh',
-      'behebeheejhejnjh',
-      'cfjfojfcfjfcf.c.',
-      'cfkfcfkfcfkfcfkf',
-      'chkhchkhokhkhfhc',
-      'behebehejejejnjn',
-      'behjnjhebehjnqnj',
+    parts: [
+      { play: 'thud', hits: 'x.....x.....', in: 'd' },
+      { play: 'crack', hits: ['...x.....x..', '...x.....xoo'], in: 'd' },
+      { play: 'tom', hits: ['x...........', 'x.....x.x.x.'], in: 'gbd' },
+      { play: 'ride', hits: 'x.xx.xx.xx.x', in: 'd' },
+      { play: 'organ', notes: '0-----0-----', follow: true, at: 2, volume: 0.24 },
+      { play: 'organ', arp: ['012321012321', '012343210123'], at: 8, volume: 0.17, in: 'gd' },
+      { play: 'guitars', notes: '0.0.000.0.00', follow: true, in: 'd', above: 0.3 },
+      { play: 'choir', strike: 'x-----------', at: 8, volume: 0.08, in: 'bd' },
+      {
+        play: 'bell',
+        notes: [
+          'j-----------',
+          'k-----------',
+          'n-----------',
+          'j-----------',
+          'o-----------',
+          'k-----------',
+          'n-----------',
+          'q-----n-----',
+        ],
+        at: 8,
+        volume: 0.32,
+        echo: true,
+        in: 'gb',
+      },
+      {
+        play: 'strings',
+        notes: [
+          'j-----h-f-e-',
+          'k--h--k-----',
+          'j-----h-f-e-',
+          'f--e--c-----',
+          'o-----m-k-j-',
+          'k--m--o-----',
+          'n--j--e--j--',
+          'q-----n--j--',
+        ],
+        at: 8,
+        volume: 0.2,
+        wide: true,
+        echo: true,
+        in: 'bd',
+      },
     ],
-    lead: [
-      'c-f-j-f-o-m-k-j-',
-      'k-h-c-h-k-j-h-f-',
-      'j-h-f-e-b---e---',
-      'f---e---c-------',
-      'o---k---f-h-f-c-',
-      'k---h---c-f-h-k-',
-      'n---j---e-h-j-n-',
-      'q---n---j---b---',
-    ],
-    kick: 'x...x...x...x...',
-    snare: '....x.......x.x.',
-    hat: 'x.xxx.xxx.xxx.xx',
-    metal: '................',
   },
 ];
 
 // FM voices. `ratio` is the modulator's pitch over the note, `index` its depth at the attack and `body` its depth
-// once `decay` seconds have passed. `sustain` is the loudness kept after the attack, and 0 makes a plucked note.
+// once `decay` seconds have passed. `sustain` is the loudness kept after the attack, and 0 makes a plucked note that
+// rings for `ring` seconds.
 const PATCHES = {
-  bass: { ratio: 1, index: 4, body: 1.1, decay: 0.09, sustain: 0.6 },
+  growl: { ratio: 1, index: 4, body: 1.1, decay: 0.09, sustain: 0.6 },
   brass: { ratio: 1, index: 2.6, body: 1.5, decay: 0.16, sustain: 0.75 },
-  stab: { ratio: 2, index: 2.4, body: 0.5, decay: 0.07, sustain: 0 },
+  stab: { ratio: 2, index: 2.4, body: 0.5, decay: 0.07, sustain: 0, ring: 0.3 },
   pad: { ratio: 2, index: 0.6, body: 0.9, decay: 0.8, sustain: 0.9 },
-  keys: { ratio: 2, index: 1.5, body: 0.25, decay: 0.12, sustain: 0 },
+  keys: { ratio: 2, index: 1.5, body: 0.25, decay: 0.12, sustain: 0, ring: 0.45 },
+  piano: { ratio: 1, index: 2.2, body: 0.4, decay: 0.05, sustain: 0, ring: 0.35 },
+  epiano: { ratio: 1, index: 1.1, body: 0.25, decay: 0.3, sustain: 0, ring: 1.4 },
+  bell: { ratio: 3.5, index: 1.1, body: 0.12, decay: 0.35, sustain: 0, ring: 1.8 },
+  slap: { ratio: 2, index: 4.5, body: 0.4, decay: 0.05, sustain: 0.5 },
 };
 
 function createMusic(audio, output, noiseBuffer) {
@@ -462,11 +692,13 @@ function createMusic(audio, output, noiseBuffer) {
   let track = null,
     queue = [],
     lastTrack = null,
+    startSong = false,
     step = 0,
     nextTime = 0,
     stepLength = 0.1,
     intensity = 0,
-    section = 'drive';
+    section = 'g',
+    bar = 0;
 
   // Synths share a bus that ducks on every kick, which gives the mix its pumping feel.
   const drums = audio.createGain(),
@@ -477,15 +709,29 @@ function createMusic(audio, output, noiseBuffer) {
     echo = audio.createDelay(1),
     echoReturn = audio.createGain(),
     echoTone = audio.createBiquadFilter();
+  // Every song has its own loudness and amount of reverb.
+  const songVolume = audio.createGain(),
+    room = audio.createGain(),
+    reverb = audio.createConvolver();
+  songVolume.connect(output);
   drums.gain.value = 0.85;
-  drums.connect(output);
-  synths.connect(output);
+  drums.connect(songVolume);
+  synths.connect(songVolume);
+  const tail = audio.createBuffer(2, audio.sampleRate * 1.8, audio.sampleRate);
+  for (let side = 0; side < 2; side++) {
+    const data = tail.getChannelData(side);
+    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 3);
+  }
+  reverb.buffer = tail;
+  synths.connect(room);
+  room.connect(reverb);
+  reverb.connect(songVolume);
   // Bass has two parts: a clean sub for headphones and big speakers, and a distorted growl whose overtones
   // keep the bass line audible on phones and laptops.
   drive.curve = Float32Array.from({ length: 1025 }, (_, i) => 0.22 * Math.tanh((i / 512 - 1) * 3));
   growl.connect(drive);
   drive.connect(subs);
-  subs.connect(output);
+  subs.connect(songVolume);
   echoTone.type = 'lowpass';
   echoTone.frequency.value = 2600;
   echoReturn.gain.value = 0.36;
@@ -494,15 +740,15 @@ function createMusic(audio, output, noiseBuffer) {
   echoReturn.connect(echo);
   echoReturn.connect(synths);
 
-  function panned(pan) {
+  function panned(pan, wet) {
     const node = audio.createStereoPanner();
     node.pan.value = pan;
     node.connect(synths);
+    if (wet) node.connect(echo);
     return node;
   }
-  const center = panned(0),
-    left = panned(-0.45),
-    right = panned(0.45);
+  const dry = { center: panned(0), left: panned(-0.45), right: panned(0.45) },
+    wet = { center: panned(0, true), left: panned(-0.45, true), right: panned(0.45, true) };
 
   // Electric guitar: a plucked string is simulated once (Karplus-Strong) and played back at other speeds for other
   // notes. Distortion comes after the strings are mixed, as in a real amp, so power chords growl together.
@@ -534,27 +780,50 @@ function createMusic(audio, output, noiseBuffer) {
     return shaper;
   }
   // A warm, dark amp and speaker. The guitars sit behind the synths and duck with them on every kick.
-  function guitarist(pan) {
+  function guitarist(pan, tone = 2200, loudness = 0.2) {
     const input = audio.createGain(),
       side = audio.createStereoPanner(),
       volume = audio.createGain();
     side.pan.value = pan;
-    volume.gain.value = 0.2;
+    volume.gain.value = loudness;
     [
       input,
       eq('highpass', 120),
       distort(4, '2x'),
       eq('lowshelf', 300, 2),
       eq('peaking', 3000, -6),
-      eq('lowpass', 2200),
-      eq('lowpass', 2800),
+      eq('lowpass', tone),
+      eq('lowpass', tone * 1.3),
       volume,
       side,
       synths,
     ].reduce((from, to) => from.connect(to));
-    return { input, string: pluckString(65) };
+    return { input, string: pluckString(65), volume };
   }
-  const guitarists = [guitarist(-0.85), guitarist(0.85)];
+  const guitarists = [guitarist(-0.85), guitarist(0.85)],
+    soloist = guitarist(0.1, 3600, 0.45);
+  soloist.volume.connect(echo);
+
+  // A choir is a buzz sent through the resonances of an open mouth, which all singers share.
+  const mouth = audio.createGain();
+  for (const [frequency, loudness] of [
+    [650, 1],
+    [1080, 0.6],
+    [2650, 0.25],
+  ]) {
+    const formant = eq('bandpass', frequency),
+      gain = audio.createGain();
+    formant.Q.value = 6;
+    gain.gain.value = loudness * 3;
+    mouth.connect(formant);
+    formant.connect(gain);
+    gain.connect(synths);
+  }
+  // Organ pipes, from the deepest to the highest.
+  const pipes = audio.createPeriodicWave(
+    new Float32Array(9),
+    new Float32Array([0, 1, 0.8, 0.55, 0.5, 0, 0.25, 0, 0.3]),
+  );
 
   // The kick is overdriven until its tail rumbles. The acid line gets a lighter squeeze.
   const kickAmp = audio.createGain(),
@@ -577,9 +846,9 @@ function createMusic(audio, output, noiseBuffer) {
   function pitched(semitones, octave) {
     return track.root * octave * Math.pow(2, semitones / 12);
   }
-  function fm(name, frequency, time, length, volume, out, wet = false) {
+  function fm(name, frequency, time, length, volume, out) {
     const patch = PATCHES[name],
-      end = time + length + 0.05,
+      end = time + (patch.ring || length) + 0.05,
       carrier = audio.createOscillator(),
       modulator = audio.createOscillator(),
       depth = audio.createGain(),
@@ -594,12 +863,11 @@ function createMusic(audio, output, noiseBuffer) {
     if (patch.sustain) {
       gain.gain.setTargetAtTime(volume * patch.sustain, time + 0.004, patch.decay);
       gain.gain.setTargetAtTime(0, time + length - 0.01, 0.012);
-    } else gain.gain.setTargetAtTime(0, time + 0.004, length / 4);
+    } else gain.gain.setTargetAtTime(0, time + 0.004, patch.ring / 4);
     modulator.connect(depth);
     depth.connect(carrier.frequency);
     carrier.connect(gain);
     gain.connect(out);
-    if (wet) gain.connect(echo);
     // Long notes gain vibrato, like a held brass note.
     if (name === 'brass' && length > 0.25) {
       const vibrato = audio.createOscillator(),
@@ -642,10 +910,13 @@ function createMusic(audio, output, noiseBuffer) {
   function kick(time) {
     drop('sine', 280, 48, 0.08, time, 0.34, 1, kickAmp);
     hit('highpass', 3000, time, 0.012, 0.25);
-    synths.gain.setValueAtTime(0.4, time);
+    duck(time);
+  }
+  // The bass gets right out of the way, so kick and sub hit one after the other instead of blurring.
+  function duck(time) {
+    synths.gain.setValueAtTime(track.pump, time);
     synths.gain.linearRampToValueAtTime(1, time + stepLength * 1.8);
-    // The bass gets right out of the way, so kick and sub hit one after the other instead of blurring.
-    subs.gain.setValueAtTime(0.15, time);
+    subs.gain.setValueAtTime(track.pump * 0.4, time);
     subs.gain.linearRampToValueAtTime(1, time + stepLength * 1.6);
   }
   function snare(time, volume) {
@@ -653,32 +924,66 @@ function createMusic(audio, output, noiseBuffer) {
     hit('bandpass', 1900, time, 0.2, 1.3 * volume);
     hit('highpass', 5000, time, 0.13, 0.5 * volume);
   }
-  function playBass(semitones, time, length) {
-    const frequency = pitched(semitones, 2),
-      end = time + length + 0.05,
-      gain = audio.createGain(),
-      filter = audio.createBiquadFilter(),
-      open = 500 + intensity * 2200;
-    fm('bass', frequency, time, length, 0.3, growl);
-    gain.gain.setValueAtTime(0, time);
-    gain.gain.linearRampToValueAtTime(0.2, time + 0.005);
-    gain.gain.setTargetAtTime(0, time + length - 0.01, 0.012);
-    filter.type = 'lowpass';
-    filter.Q.value = 7;
+  // Oscillators through one filter: the base of most synths here. The filter falls from `open` to `close` in `fall`
+  // seconds, and each detune adds an oscillator.
+  function synth(
+    { wave, detunes, open, close = open, fall = 0.2, q = 1, attack = 0.005, release = 0.012, vibrato = 0 },
+    frequency,
+    time,
+    length,
+    volume,
+    out,
+  ) {
+    const gain = audio.createGain(),
+      filter = eq('lowpass', open),
+      end = time + length + release * 5;
+    filter.Q.value = q;
     filter.frequency.setValueAtTime(open, time);
-    filter.frequency.exponentialRampToValueAtTime(160, time + Math.max(0.12, length));
+    if (close !== open) filter.frequency.exponentialRampToValueAtTime(close, time + fall);
+    gain.gain.setValueAtTime(0, time);
+    gain.gain.linearRampToValueAtTime(volume, time + Math.min(attack, length));
+    gain.gain.setTargetAtTime(0, time + length, release);
     filter.connect(gain);
-    gain.connect(growl);
-    for (const detune of [-14, 14]) {
-      const saw = audio.createOscillator();
-      saw.type = 'sawtooth';
-      saw.frequency.value = frequency;
-      saw.detune.value = detune;
-      saw.connect(filter);
-      saw.start(time);
-      saw.stop(end);
+    gain.connect(out);
+    let depth = null;
+    if (vibrato && length > 0.25) {
+      const lfo = audio.createOscillator();
+      depth = audio.createGain();
+      lfo.frequency.value = 5.5;
+      depth.gain.setValueAtTime(0, time + 0.12);
+      depth.gain.linearRampToValueAtTime(vibrato, time + 0.35);
+      lfo.connect(depth);
+      lfo.start(time);
+      lfo.stop(end);
     }
-    // Keep the sub between 36 and 72 Hz: lower is not heard, higher is not felt.
+    for (const detune of detunes) {
+      const osc = audio.createOscillator();
+      if (typeof wave === 'string') osc.type = wave;
+      else osc.setPeriodicWave(wave);
+      osc.frequency.value = frequency;
+      osc.detune.value = detune;
+      depth?.connect(osc.detune);
+      osc.connect(filter);
+      osc.start(time);
+      osc.stop(end);
+    }
+    return filter;
+  }
+  function playString(string, frequency, time, length, volume, out) {
+    const source = audio.createBufferSource(),
+      gain = audio.createGain();
+    source.buffer = string.buffer;
+    source.playbackRate.value = frequency / string.frequency;
+    gain.gain.setValueAtTime(volume, time);
+    gain.gain.setTargetAtTime(0, time + length, 0.03);
+    source.connect(gain);
+    gain.connect(out);
+    source.start(time);
+    source.stop(time + length + 0.2);
+  }
+  // Keep the sub between 36 and 72 Hz: lower is not heard, higher is not felt.
+  function playSub(frequency, time, length, volume) {
+    const end = time + length + 0.05;
     let low = frequency;
     while (low > 72) low /= 2;
     while (low < 36) low *= 2;
@@ -686,7 +991,7 @@ function createMusic(audio, output, noiseBuffer) {
       subGain = audio.createGain();
     sub.frequency.value = low;
     subGain.gain.setValueAtTime(0, time);
-    subGain.gain.linearRampToValueAtTime(0.4, time + 0.008);
+    subGain.gain.linearRampToValueAtTime(volume, time + 0.008);
     subGain.gain.setTargetAtTime(0, time + length - 0.01, 0.015);
     sub.connect(subGain);
     subGain.connect(subs);
@@ -694,7 +999,7 @@ function createMusic(audio, output, noiseBuffer) {
     sub.stop(end + 0.03);
   }
   // Both guitarists play the same part on their own strings and a hair apart, for the wide double-tracked sound.
-  function playGuitars(semitones, time, length) {
+  function playGuitars(frequency, time, length) {
     guitarists.forEach(({ input, string }, k) => {
       const start = time + k * 0.007,
         filter = eq('lowpass', 3000),
@@ -707,7 +1012,7 @@ function createMusic(audio, output, noiseBuffer) {
       for (const ratio of [1, 1.5, 2]) {
         const source = audio.createBufferSource();
         source.buffer = string.buffer;
-        source.playbackRate.value = (pitched(semitones, 2) * ratio * (k ? 1.002 : 0.999)) / string.frequency;
+        source.playbackRate.value = (frequency * ratio * (k ? 1.002 : 0.999)) / string.frequency;
         source.connect(filter);
         source.start(start);
         source.stop(start + length + 0.05);
@@ -715,7 +1020,7 @@ function createMusic(audio, output, noiseBuffer) {
     });
   }
   // A squelching 303-style line. Its filter opens over the 8 bars, and danger opens it further.
-  function playAcid(frequency, time, accent, bar) {
+  function playAcid(frequency, time, volume, accent) {
     const osc = audio.createOscillator(),
       filter = eq('lowpass', 300),
       gain = audio.createGain(),
@@ -725,7 +1030,7 @@ function createMusic(audio, output, noiseBuffer) {
     filter.Q.value = 13;
     filter.frequency.setValueAtTime(open, time);
     filter.frequency.exponentialRampToValueAtTime(220, time + stepLength * 1.1);
-    gain.gain.setValueAtTime(accent ? 0.5 : 0.35, time);
+    gain.gain.setValueAtTime(volume * (accent ? 1.1 : 0.8), time);
     gain.gain.setTargetAtTime(0, time + stepLength * 0.8, 0.012);
     osc.connect(filter);
     filter.connect(gain);
@@ -743,68 +1048,259 @@ function createMusic(audio, output, noiseBuffer) {
     return /[0-9a-z]/.test(pattern[i]) ? parseInt(pattern[i], 36) : null;
   }
 
-  function playDrums(time, i, bar) {
-    if (section === 'build') {
-      // The beat drops out, a riser and a snare roll wind up, then a beat of silence before the drop.
-      const progress = (bar * 16 + i) / 128;
-      if (bar === 7 && i >= 12) return;
+  // Drums take a time and a loudness.
+  const DRUMS = {
+    kick,
+    snare: (time, volume) => snare(time, 0.9 * volume),
+    // A long, round 808 kick.
+    boom(time, volume) {
+      drop('sine', 150, 42, 0.09, time, 0.65, volume);
+      hit('highpass', 2500, time, 0.01, 0.2 * volume);
+      duck(time);
+    },
+    // A dry kick from a real drum kit.
+    thud(time, volume) {
+      drop('sine', 170, 52, 0.06, time, 0.2, volume);
+      drop('triangle', 900, 120, 0.02, time, 0.04, 0.5 * volume);
+      duck(time);
+    },
+    crack(time, volume) {
+      drop('triangle', 330, 190, 0.04, time, 0.16, 0.8 * volume);
+      hit('bandpass', 2600, time, 0.17, 1.1 * volume);
+      hit('highpass', 6000, time, 0.1, 0.45 * volume);
+    },
+    // Several hands never land at exactly the same time.
+    clap(time, volume) {
+      for (const late of [0, 0.011, 0.022]) hit('bandpass', 1400, time + late, 0.025, 2 * volume);
+      hit('bandpass', 1500, time + 0.03, 0.2, 1.8 * volume);
+    },
+    // The big snare of the eighties: a long echo that is cut off at once.
+    gated(time, volume) {
+      const gate = audio.createGain(),
+        source = audio.createBufferSource(),
+        filter = eq('bandpass', 1500);
+      drop('triangle', 240, 150, 0.06, time, 0.18, 0.7 * volume);
+      source.buffer = noiseBuffer;
+      filter.Q.value = 0.5;
+      gate.gain.setValueAtTime(0.65 * volume, time);
+      gate.gain.linearRampToValueAtTime(0.3 * volume, time + 0.24);
+      gate.gain.linearRampToValueAtTime(0, time + 0.26);
+      source.connect(filter);
+      filter.connect(gate);
+      gate.connect(drums);
+      source.start(time, Math.random() * 0.5);
+      source.stop(time + 0.27);
+    },
+    rim(time, volume) {
+      drop('triangle', 1750, 1600, 0.02, time, 0.04, 0.7 * volume);
+    },
+    tom(time, volume) {
+      drop('sine', 190, 75, 0.2, time, 0.38, 0.8 * volume);
+      hit('lowpass', 900, time, 0.05, 0.3 * volume);
+    },
+    // The low and the sharp stroke of a hand drum.
+    dum(time, volume) {
+      drop('sine', 165, 82, 0.05, time, 0.34, 0.9 * volume);
+      hit('lowpass', 1200, time, 0.02, 0.4 * volume);
+    },
+    tek(time, volume) {
+      drop('triangle', 1050, 760, 0.02, time, 0.06, 0.4 * volume);
+      hit('bandpass', 3400, time, 0.05, 0.9 * volume);
+    },
+    hat: (time, volume) => hit('highpass', 8500, time, 0.035, 0.28 * volume),
+    openHat: (time, volume) => hit('highpass', 7000, time, 0.12, 0.5 * volume),
+    ride: (time, volume) => hit('bandpass', 6200, time, 0.09, 0.28 * volume),
+    shaker: (time, volume) => hit('bandpass', 7500, time, 0.045, 0.3 * volume),
+    brush: (time, volume) => hit('bandpass', 4200, time, 0.14, 0.32 * volume),
+    clank(time, volume) {
+      drop('square', 311, 308, 0.09, time, 0.09, 0.07 * volume);
+      drop('square', 467, 462, 0.06, time, 0.06, 0.055 * volume);
+    },
+  };
+
+  const fmVoice = (name) => (note) => fm(name, note.frequency, note.time, note.length, note.volume, note.out);
+  // `shape` returns the synth settings, so they can follow the intensity.
+  const synthVoice = (shape) => (note) =>
+    synth(shape(note), note.frequency, note.time, note.length, note.volume, note.out);
+  const cleanString = pluckString(130);
+
+  // Instruments with a pitch take a note: frequency, time, length, volume, out, the part and the step.
+  const VOICES = {
+    brass: fmVoice('brass'),
+    stab: fmVoice('stab'),
+    pad: fmVoice('pad'),
+    keys: fmVoice('keys'),
+    piano: fmVoice('piano'),
+    epiano: fmVoice('epiano'),
+    bell: fmVoice('bell'),
+    slap(note) {
+      fm('slap', note.frequency, note.time, note.length, note.volume, note.out);
+      playSub(note.frequency, note.time, note.length, 0.3);
+    },
+    // A saw and FM growl over a sub. Danger opens its filter.
+    growl({ frequency, time, length }) {
+      fm('growl', frequency, time, length, 0.3, growl);
+      synth(
+        {
+          wave: 'sawtooth',
+          detunes: [-14, 14],
+          open: 500 + intensity * 2200,
+          close: 160,
+          fall: Math.max(0.12, length),
+          q: 7,
+        },
+        frequency,
+        time,
+        length,
+        0.2,
+        growl,
+      );
+      playSub(frequency, time, length, 0.4);
+    },
+    sub: ({ frequency, time, length }) => playSub(frequency, time, length, 0.42),
+    // A filter that opens and closes in time with the beat.
+    wobble({ frequency, time, length, part }) {
+      const middle = 700 + intensity * 500,
+        filter = synth(
+          { wave: 'sawtooth', detunes: [-12, 0, 1207], open: middle, q: 8 },
+          frequency,
+          time,
+          length,
+          0.3,
+          growl,
+        ),
+        lfo = audio.createOscillator(),
+        depth = audio.createGain();
+      lfo.frequency.value = part.rates[bar % part.rates.length] / (stepLength * 4);
+      depth.gain.value = -(middle - 150);
+      lfo.connect(depth);
+      depth.connect(filter.frequency);
+      lfo.start(time);
+      lfo.stop(time + length + 0.05);
+      playSub(frequency, time, length, 0.45);
+    },
+    // Two saws drifting against each other, the sound of drum and bass.
+    reese({ frequency, time, length, volume }) {
+      synth(
+        { wave: 'sawtooth', detunes: [-22, 22, 5], open: 420 + intensity * 900, q: 2, release: 0.02 },
+        frequency,
+        time,
+        length,
+        volume,
+        growl,
+      );
+      playSub(frequency, time, length, 0.45);
+    },
+    synthBass({ frequency, time, length, volume }) {
+      synth(
+        { wave: 'sawtooth', detunes: [-6, 6], open: 900 + intensity * 1800, close: 220, fall: 0.16, q: 4 },
+        frequency,
+        time,
+        length,
+        volume * 0.5,
+        subs,
+      );
+      playSub(frequency, time, length, 0.3);
+    },
+    upright({ frequency, time, length, volume }) {
+      playString(cleanString, frequency, time, length, volume * 0.6, subs);
+      playSub(frequency, time, Math.min(length, 0.3), 0.35);
+    },
+    pick({ frequency, time, length, volume }) {
+      playString(cleanString, frequency, time, length, volume, growl);
+      playSub(frequency, time, length, 0.35);
+    },
+    // Two strings per note, a touch apart, as on a santur or an oud.
+    pluck({ frequency, time, length, volume, out }) {
+      const ring = Math.max(length, 0.5);
+      playString(cleanString, frequency, time, ring, volume * 0.6, out);
+      playString(cleanString, frequency * 1.004, time + 0.012, ring, volume * 0.45, out);
+    },
+    guitars: ({ frequency, time, length }) => playGuitars(frequency, time, length),
+    solo({ frequency, time, length }) {
+      playString(soloist.string, frequency, time, length, 0.9, soloist.input);
+      playString(soloist.string, frequency * 1.003, time, length, 0.6, soloist.input);
+    },
+    acid: ({ frequency, time, volume, i }) => playAcid(frequency, time, volume, i % 8 === 3 || i % 8 === 6),
+    square: synthVoice(() => ({ wave: 'square', detunes: [0], open: 2500 + intensity * 3000, release: 0.03 })),
+    supersaw: synthVoice(() => ({
+      wave: 'sawtooth',
+      detunes: [-13, 0, 11],
+      open: 2600 + intensity * 4000,
+      release: 0.05,
+    })),
+    strings: synthVoice(() => ({
+      wave: 'sawtooth',
+      detunes: [-8, 8],
+      open: 1500 + intensity * 1200,
+      attack: 0.09,
+      release: 0.12,
+      vibrato: 9,
+    })),
+    organ: synthVoice(() => ({ wave: pipes, detunes: [0], open: 4500, attack: 0.008, release: 0.025, vibrato: 6 })),
+    flute: synthVoice(() => ({ wave: 'triangle', detunes: [0], open: 2200, attack: 0.05, release: 0.05, vibrato: 16 })),
+    choir({ frequency, time, length, volume }) {
+      synth(
+        { wave: 'sawtooth', detunes: [-10, 9], open: 5000, attack: 0.25, release: 0.2, vibrato: 10 },
+        frequency,
+        time,
+        length,
+        volume,
+        mouth,
+      );
+    },
+  };
+
+  function playDrums(time, i, steps) {
+    // The last beat of a section announces the next one.
+    const fill = bar === 7 && i >= steps - 4;
+    if (section === 'r') {
+      // A riser and a snare roll wind up, then a beat of silence before the drop.
+      const progress = (bar * steps + i) / (steps * 8);
+      if (fill) return;
       hit('bandpass', 400 + 7000 * progress * progress, time, stepLength * 1.3, 0.04 + 0.3 * progress);
       if (bar >= 4 && bar < 7 && i % 4 === 0) kick(time);
       if (bar >= 2 && i % (bar < 4 ? 4 : bar < 6 ? 2 : 1) === 0) snare(time, 0.15 + progress * 0.6);
       return;
     }
-    const fill = bar === 7 && i >= 12;
-    if (i === 0 && bar % 4 === 0) hit('highpass', 4500, time, 1.3, bar ? 0.2 : 0.4);
-    if (track.kick[i] === 'x' && !fill) kick(time);
-    if (fill) {
-      snare(time, 0.4 + (i - 12) * 0.15);
-      drop('sine', 330 - (i - 12) * 55, 90, 0.16, time, 0.2, 0.5);
-    } else if (track.snare[i] === 'x') snare(time, i % 8 === 4 ? 0.9 : 0.3);
-    if (track.hat[i] === 'o') hit('highpass', 7000, time, 0.12, 0.5);
-    else if (track.hat[i] === 'x' || intensity > 0.5) hit('highpass', 8500, time, 0.035, i % 4 ? 0.22 : 0.3);
-    // A ride cymbal pushes the drop along.
-    if (section === 'drop' && i % 2 === 0) hit('bandpass', 6200, time, 0.09, 0.28);
-    if (track.metal[i] === 'x') {
-      drop('square', 311, 308, 0.09, time, 0.09, 0.05);
-      drop('square', 467, 462, 0.06, time, 0.06, 0.04);
+    if (i === 0 && (bar === 0 || (bar === 4 && section === 'd'))) hit('highpass', 4500, time, 1.3, bar ? 0.2 : 0.4);
+    if (fill && section !== 'b') {
+      DRUMS.tom(time, 0.6 + (i - steps + 4) * 0.12);
+      snare(time, 0.3 + (i - steps + 4) * 0.12);
     }
+    // Danger adds a steady hat to every song.
+    if (intensity > 0.5) DRUMS.hat(time, 0.7);
   }
-  function playSynths(time, i, bar) {
-    const building = section === 'build';
-    if (building && bar === 7 && i >= 12) return;
-    const chord = track.chords[bar % track.chords.length],
-      // The drive stays on the song's root, and the other sections follow the chords.
-      root = section === 'drive' ? 0 : track.roots[bar],
-      bassLine = track.bass[bar % track.bass.length],
-      bass = noteAt(bassLine, i),
-      acid = noteAt(track.acid, i);
-    if (bass !== null && !building) playBass(root + bass, time, stepLength * 0.95 * held(bassLine, i));
-    if (acid !== null && (section !== 'drop' || intensity > 0.45))
-      playAcid(pitched(root + acid, 4), time, i % 8 === 3 || i % 8 === 6, bar);
-
-    // The hook carries the build and answers the acid line in the second half of the drive.
-    const hook = noteAt(track.hook[section === 'drive' ? 0 : bar % track.hook.length], i);
-    if (hook !== null && (building || (section === 'drive' && bar >= 4))) {
-      fm('keys', pitched(hook, 8), time, 0.45, building ? 0.24 : 0.17, left, true);
-      fm('keys', pitched(hook, 16), time, 0.3, building ? 0.12 : 0.08, right);
-    }
-    if (section === 'drive') return;
-    if (i === 0)
-      for (const n of chord) fm('pad', pitched(n, 8), time, stepLength * 15.5, building ? 0.07 : 0.045, center);
-    if (building) return;
-
-    // Roots below the lowest string move up an octave.
-    if (noteAt(track.strum, i) !== null)
-      playGuitars(root < 0 ? root + 12 : root, time, stepLength * held(track.strum, i) * 0.95);
-    if (track.stab[i] === 'x')
-      chord.forEach((n, k) => fm('stab', pitched(n, 8), time, 0.3, 0.14, k % 2 ? left : right));
-    const line = track.lead[bar],
-      lead = noteAt(line, i);
-    if (lead !== null) {
-      const length = stepLength * held(line, i) * 0.92;
-      fm('brass', pitched(lead, 8), time, length, 0.27, left, true);
-      fm('brass', pitched(lead, 8) * 1.006, time, length, 0.27, right);
-      if (intensity > 0.6) fm('brass', pitched(lead, 16), time, length, 0.05, center);
+  function playParts(time, i, steps) {
+    const ending = bar === 7 && i >= steps - 4;
+    if (section === 'r' && ending) return;
+    for (const part of track.parts) {
+      if ((part.in && !part.in.includes(section)) || intensity < (part.above || 0)) continue;
+      const lines = part.hits || part.notes || part.arp || part.strike,
+        line = typeof lines === 'string' ? lines : lines[bar % lines.length];
+      if (line[i] === '.' || line[i] === '-') continue;
+      if (part.hits) {
+        if (!ending || section === 'b') DRUMS[part.play](time, line[i] === 'o' ? 0.35 : 1);
+        continue;
+      }
+      const chord = track.chords[bar % track.chords.length],
+        digit = noteAt(line, i),
+        length = stepLength * held(line, i) * 0.95,
+        sides = part.echo ? wet : dry;
+      let pitches;
+      if (part.strike) pitches = chord;
+      else if (part.arp) pitches = [chord[digit % chord.length] + 12 * Math.floor(digit / chord.length)];
+      else pitches = [digit + (part.follow ? track.roots[bar % track.roots.length] : 0)];
+      pitches.forEach((semitones, k) => {
+        // Notes below a guitar's or bass guitar's lowest string move up an octave.
+        if (part.follow && semitones < 0) semitones += 12;
+        const note = { frequency: pitched(semitones, part.at || 2), time, length, volume: part.volume || 1, part, i };
+        if (part.wide) {
+          VOICES[part.play]({ ...note, out: sides.left });
+          VOICES[part.play]({ ...note, frequency: note.frequency * 1.006, out: sides.right });
+        } else
+          VOICES[part.play]({ ...note, out: pitches.length > 1 ? (k % 2 ? sides.left : sides.right) : sides.center });
+      });
     }
   }
   function nextTrack() {
@@ -819,22 +1315,29 @@ function createMusic(audio, output, noiseBuffer) {
     }
     track = lastTrack = queue.pop();
     step = 0;
+    startSong = true;
   }
   function playStep(time) {
-    if (step === SECTIONS.length * 128) nextTrack();
-    const i = step % 16,
-      bar = Math.floor(step / 16) % 8;
+    if (step === track.form.length * 8 * (track.steps || 16)) nextTrack();
+    const steps = track.steps || 16,
+      i = step % steps;
     // Speed and section change only on a bar line, so the beat stays solid.
     if (i === 0) {
+      bar = (step / steps) % 8;
       stepLength = 15 / (track.bpm[0] + (track.bpm[1] - track.bpm[0]) * intensity);
       echo.delayTime.setTargetAtTime(stepLength * 3, time, 0.05);
-      // Danger skips the build and goes straight to another drop.
-      section = SECTIONS[Math.floor(step / 128)];
-      if (section === 'build' && intensity > 0.55) section = 'drop';
+      // Danger skips the quiet parts and goes straight to another drop.
+      section = track.form[Math.floor(step / steps / 8)];
+      if ('br'.includes(section) && intensity > 0.55) section = 'd';
     }
-    const swung = time + (i % 2 ? track.swing * stepLength : 0);
-    playDrums(swung, i, bar);
-    playSynths(swung, i, bar);
+    if (startSong) {
+      startSong = false;
+      songVolume.gain.setTargetAtTime(track.volume, time, 0.01);
+      room.gain.setTargetAtTime(track.room, time, 0.01);
+    }
+    const swung = time + (i % 2 ? (track.swing || 0) * stepLength : 0);
+    playDrums(swung, i, steps);
+    playParts(swung, i, steps);
   }
   return {
     get intensity() {
