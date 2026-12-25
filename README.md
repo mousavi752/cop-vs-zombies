@@ -23,6 +23,21 @@ Wi-Fi is not a guest network, since those often keep devices apart. To use anoth
 
 Open `index.html`, or use the server as above.
 
+## Android app
+
+`android/` wraps the game in an app for Android 8 and newer. Solo play works offline. For co-op, run the
+server on a computer, tap **Play together** in the app and type the "same Wi-Fi" address.
+
+```sh
+cd android
+./gradlew assembleRelease
+```
+
+This needs JDK 21 and the Android SDK (set `ANDROID_HOME`). The result is
+`android/app/build/outputs/apk/release/app-release.apk`. It is signed when
+`~/.android/dead-shift/keystore.properties` exists. Raise `versionCode` in `android/app/build.gradle.kts`
+for every release.
+
 ## 3D and flat view
 
 The game draws in 3D. Press `V` to switch to the flat view and back. Your choice is remembered.
