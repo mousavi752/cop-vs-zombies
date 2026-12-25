@@ -1,10 +1,11 @@
-// Generated soundtrack: hard techno with rave melodies and a guitar layer, one song per floor.
+// Generated soundtrack: hard techno with rave melodies and a guitar layer.
+// Songs are shuffled. Each one plays through once, then the next takes over, and none returns until all have played.
 // An intensity value from 0 to 1 adds layers, brightness and speed.
 //
 // Patterns have 16 steps. '.' is a rest, 'x' is a hit, 'o' is an open hat, and '-' holds the note before it.
 // Notes are base 36 digits (0-9, then a-z) in semitones: above the song's root for `hook` and `lead`, above the
 // bar's root for `bass`, `acid` and `strum`. A `strum` digit is a guitar power chord.
-// Every song is 8 bars long and repeats in four sections: drive, drop, build, drop.
+// Every song is 8 bars long and plays in four sections: drive, drop, build, drop.
 const SECTIONS = ['drive', 'drop', 'build', 'drop'];
 const TRACKS = [
   {
@@ -129,6 +130,321 @@ const TRACKS = [
     hat: 'x.o.x.o.x.o.x.o.',
     metal: 'x..x..x...x..x..',
   },
+  {
+    // Riot Line: broken-beat rave in E minor with slow two-bar chords.
+    bpm: [140, 154],
+    swing: 0,
+    root: 41.2,
+    roots: [0, 0, -4, -4, 3, 3, -2, -2],
+    chords: [
+      [0, 3, 7, 12],
+      [0, 3, 7, 12],
+      [0, 3, 8, 12],
+      [0, 3, 8, 12],
+      [3, 7, 10, 15],
+      [3, 7, 10, 15],
+      [2, 5, 10, 14],
+      [2, 5, 10, 14],
+    ],
+    strum: '0--0--0-....0-0-',
+    bass: ['0--0--0-..0.0-c-'],
+    acid: '0..c..0.7..c.0a.',
+    stab: '....x..x....x...',
+    hook: [
+      'c..j..f.c..f..j.',
+      'c..j..f.c..a..7.',
+      'c..k..f.c..f..k.',
+      'c..k..f.c..8..c.',
+      'f..m..j.f..j..m.',
+      'f..m..j.f..a..f.',
+      'e..m..h.e..h..m.',
+      'e..m..h.a..e..h.',
+    ],
+    lead: [
+      'c---j---h-f-e-f-',
+      'c---------7-a---',
+      'c---k---j-h-f-h-',
+      'f-------c---8---',
+      'j---m---j-h-f---',
+      'j-------f---a---',
+      'h---m---k-j-h---',
+      'e-------h-e-a---',
+    ],
+    kick: 'x.....x...x...x.',
+    snare: '....x..x.x..x...',
+    hat: 'x.x.x.o.x.x.x.o.',
+    metal: '................',
+  },
+  {
+    // Contraband: a snaking F sharp melody with a major third over a flat second.
+    bpm: [146, 160],
+    swing: 0,
+    root: 46.25,
+    roots: [0, 0, 1, 0, 0, 0, 1, -2],
+    chords: [
+      [0, 4, 7, 12],
+      [0, 4, 7, 12],
+      [1, 5, 8, 13],
+      [0, 4, 7, 12],
+      [0, 4, 7, 12],
+      [0, 4, 7, 12],
+      [1, 5, 8, 13],
+      [1, 5, 10, 13],
+    ],
+    strum: '..0-..00..0-..0-',
+    bass: ['..00..00..00..0c'],
+    acid: '0.0c.00.c.0.0c0.',
+    stab: '..x...x...x..x..',
+    hook: [
+      'c.d.g.d.c...7.8.',
+      'c.d.g.h.g.d.c...',
+      'd.h.k.h.d...8.d.',
+      'g.d.c...7.8.7...',
+      'c.d.g.d.c...7.8.',
+      'j.h.g.h.g.d.c...',
+      'k.j.h.d.h...d...',
+      'm.k.h.d.a...d...',
+    ],
+    lead: [
+      'g---h-g-d-c-----',
+      'j---k-j-h-g-----',
+      'k---j-h-d---h---',
+      'g-d-c-------7---',
+      'o---m-k-j---g---',
+      'j-k-j-h-g-h-j---',
+      'k-m-k-h-d---k---',
+      'm---h---d-h-d---',
+    ],
+    kick: 'x...x...x...x...',
+    snare: '....x..x....x.x.',
+    hat: 'x.oxx.o.x.oxx.o.',
+    metal: '...x......x.....',
+  },
+  {
+    // First Light: soaring, hopeful trance in D minor. The bass only plays off the beat.
+    bpm: [138, 152],
+    swing: 0,
+    root: 36.71,
+    roots: [-4, -2, 0, 0, -4, -2, 3, 7],
+    chords: [
+      [0, 3, 8, 12],
+      [2, 5, 10, 14],
+      [0, 3, 7, 12],
+      [0, 3, 7, 12],
+      [0, 3, 8, 12],
+      [2, 5, 10, 14],
+      [3, 7, 10, 15],
+      [2, 7, 11, 14],
+    ],
+    strum: '0-------0-----0-',
+    bass: ['..0-..0-..0-..0-'],
+    acid: '0.c.7.c.0.c.7.c.',
+    stab: 'x..x..x..x..x.x.',
+    hook: [
+      'c.f.k.f.c.f.k.f.',
+      'a.e.h.e.a.e.h.e.',
+      'c.f.j.f.c.f.j.f.',
+      'c.f.j.o.j.f.c.f.',
+      'c.f.k.f.c.f.k.f.',
+      'a.e.h.m.h.e.a.e.',
+      'a.f.j.m.j.f.a.f.',
+      'b.e.j.n.j.e.b.e.',
+    ],
+    lead: [
+      'f---k---j-h-f---',
+      'e---h---m---h---',
+      'j-----h-f---c---',
+      'c-e-f---j-------',
+      'o---m-k-f---k---',
+      'm---k-h-e---h---',
+      'j---m---f---j---',
+      'j---n---q---n---',
+    ],
+    kick: 'x...x...x...x...',
+    snare: '....x.......x...',
+    hat: '..o...o...o...ox',
+    metal: '................',
+  },
+  {
+    // Night Stick: a swinging G minor stomp built on a bluesy guitar riff.
+    bpm: [136, 148],
+    swing: 0.18,
+    root: 49,
+    roots: [0, 0, 0, 0, 5, 5, 3, -2],
+    chords: [
+      [0, 3, 7, 12],
+      [0, 3, 7, 12],
+      [0, 3, 7, 12],
+      [0, 3, 7, 12],
+      [0, 5, 8, 12],
+      [0, 5, 8, 12],
+      [3, 7, 10, 15],
+      [2, 5, 10, 14],
+    ],
+    strum: '0-0-..3-0-..5-3-',
+    bass: ['0-0-..3-0-..5-3-'],
+    acid: '0..0.c..0..0.7.a',
+    stab: '....x.......x..x',
+    hook: [
+      'c...f.c.h.i.h.f.',
+      'c...a.c.........',
+      'c...f.c.h.i.h.f.',
+      'j...h.f.c.......',
+      'h...k.h.f.h.f.c.',
+      'h...f.h.........',
+      'j...m.j.h.f.....',
+      'h...e.h.a.......',
+    ],
+    lead: [
+      'c-..f-c-h---i-h-',
+      'f-c-a---c-------',
+      'c-..f-c-j---h-f-',
+      'h-f-c---a-c-----',
+      'h---k-h-f-h-----',
+      'k---j-h-f---c---',
+      'j---m-j-h-f-----',
+      'h---e---a---e---',
+    ],
+    kick: 'x...x...x..xx...',
+    snare: '....x.......x..x',
+    hat: 'x.xxx.xxx.xxx.ox',
+    metal: '....x.......x...',
+  },
+  {
+    // Code Three: drum and bass in F minor. The melody glides at half the speed of the drums.
+    bpm: [166, 176],
+    swing: 0,
+    root: 43.65,
+    roots: [0, 0, -4, -4, 5, 5, -2, 7],
+    chords: [
+      [0, 3, 7, 12],
+      [0, 3, 7, 12],
+      [0, 3, 8, 12],
+      [0, 3, 8, 12],
+      [0, 5, 8, 12],
+      [0, 5, 8, 12],
+      [2, 5, 10, 14],
+      [2, 7, 11, 14],
+    ],
+    strum: '0-------..0-----',
+    bass: ['0-----0---0-..c-', '0-----0-..0---7-'],
+    acid: '0...c..0..7..c..',
+    stab: 'x.....x.........',
+    hook: [
+      'c..f..j...f.c...',
+      'c..f..j...h.f...',
+      'c..f..k...f.c...',
+      'c..f..k...j.f...',
+      'c..h..k...h.c...',
+      'c..h..k...j.h...',
+      'a..e..h...e.a...',
+      'b..e..j...n.j...',
+    ],
+    lead: [
+      'c-------f---j---',
+      'h-----f-c-------',
+      'k-------j---f---',
+      'c-----f-k-------',
+      'h-------k---o---',
+      'k-----h-c-------',
+      'm-------h---e---',
+      'n-------q---j---',
+    ],
+    kick: 'x.........x.....',
+    snare: '....x..x.x..x...',
+    hat: 'x.x.x.x.x.x.x.o.',
+    metal: '................',
+  },
+  {
+    // Lockdown: hypnotic techno in E flat dorian, with a three-against-four melody.
+    bpm: [142, 156],
+    swing: 0.04,
+    root: 38.89,
+    roots: [0, 0, 5, 5, 0, 0, -2, 5],
+    chords: [
+      [0, 3, 7, 12],
+      [0, 3, 7, 12],
+      [0, 5, 9, 12],
+      [0, 5, 9, 12],
+      [0, 3, 7, 12],
+      [0, 3, 7, 12],
+      [2, 5, 10, 14],
+      [0, 5, 9, 12],
+    ],
+    strum: '..0..0..0..0..0-',
+    bass: ['.00..00..00..00c'],
+    acid: '0..0..c..0..7.c.',
+    stab: 'x..x..x..x..x...',
+    hook: [
+      'c..f..j..f..l.j.',
+      'c..f..j..h..f.e.',
+      'c..h..l..h..o.l.',
+      'c..h..l..j..h.f.',
+      'c..f..j..f..l.j.',
+      'c..f..j..m..j.f.',
+      'a..e..h..e..m.h.',
+      'c..h..l..o..l.h.',
+    ],
+    lead: [
+      'c--f--j---l-j---',
+      'h--f--e---c-----',
+      'l--j--h---c-h---',
+      'o--l--h---l-----',
+      'o--m--j---f-j---',
+      'm--j--f---e-c---',
+      'm--h--e---h-m---',
+      'l--h--c---h-l---',
+    ],
+    kick: 'x...x...x...x...',
+    snare: '............x...',
+    hat: 'xxo.xxo.xxo.xxox',
+    metal: '...x..x....x....',
+  },
+  {
+    // Last Rites: a galloping gothic organ chase in B flat minor.
+    bpm: [150, 164],
+    swing: 0,
+    root: 29.14,
+    roots: [0, 5, 7, 0, -4, 5, 7, 7],
+    chords: [
+      [0, 3, 7, 12],
+      [0, 5, 8, 12],
+      [2, 7, 11, 14],
+      [0, 3, 7, 12],
+      [0, 3, 8, 12],
+      [0, 5, 8, 12],
+      [2, 7, 11, 14],
+      [2, 7, 11, 14],
+    ],
+    strum: '0-..00..0-..00..',
+    bass: ['0.000.000.000.00'],
+    acid: '0.c0..c00.c0..c.',
+    stab: 'x...x.x.x...x.x.',
+    hook: [
+      'cfjfcfjfcfjfcfjf',
+      'chkhchkhchkhchkh',
+      'behebeheejhejnjh',
+      'cfjfojfcfjfcf.c.',
+      'cfkfcfkfcfkfcfkf',
+      'chkhchkhokhkhfhc',
+      'behebehejejejnjn',
+      'behjnjhebehjnqnj',
+    ],
+    lead: [
+      'c-f-j-f-o-m-k-j-',
+      'k-h-c-h-k-j-h-f-',
+      'j-h-f-e-b---e---',
+      'f---e---c-------',
+      'o---k---f-h-f-c-',
+      'k---h---c-f-h-k-',
+      'n---j---e-h-j-n-',
+      'q---n---j---b---',
+    ],
+    kick: 'x...x...x...x...',
+    snare: '....x.......x.x.',
+    hat: 'x.xxx.xxx.xxx.xx',
+    metal: '................',
+  },
 ];
 
 // FM voices. `ratio` is the modulator's pitch over the note, `index` its depth at the attack and `body` its depth
@@ -144,6 +460,8 @@ const PATCHES = {
 function createMusic(audio, output, noiseBuffer) {
   const LOOKAHEAD = 0.12;
   let track = null,
+    queue = [],
+    lastTrack = null,
     step = 0,
     nextTime = 0,
     stepLength = 0.1,
@@ -489,7 +807,21 @@ function createMusic(audio, output, noiseBuffer) {
       if (intensity > 0.6) fm('brass', pitched(lead, 16), time, length, 0.05, center);
     }
   }
+  function nextTrack() {
+    if (!queue.length) {
+      queue = [...TRACKS];
+      for (let i = queue.length - 1; i > 0; i--) {
+        const k = Math.floor(Math.random() * (i + 1));
+        [queue[i], queue[k]] = [queue[k], queue[i]];
+      }
+      // Songs are taken from the end. A new shuffle must not open with the song that just played.
+      if (queue.at(-1) === lastTrack) queue.reverse();
+    }
+    track = lastTrack = queue.pop();
+    step = 0;
+  }
   function playStep(time) {
+    if (step === SECTIONS.length * 128) nextTrack();
     const i = step % 16,
       bar = Math.floor(step / 16) % 8;
     // Speed and section change only on a bar line, so the beat stays solid.
@@ -497,7 +829,7 @@ function createMusic(audio, output, noiseBuffer) {
       stepLength = 15 / (track.bpm[0] + (track.bpm[1] - track.bpm[0]) * intensity);
       echo.delayTime.setTargetAtTime(stepLength * 3, time, 0.05);
       // Danger skips the build and goes straight to another drop.
-      section = SECTIONS[Math.floor(step / 128) % 4];
+      section = SECTIONS[Math.floor(step / 128)];
       if (section === 'build' && intensity > 0.55) section = 'drop';
     }
     const swung = time + (i % 2 ? track.swing * stepLength : 0);
@@ -508,9 +840,8 @@ function createMusic(audio, output, noiseBuffer) {
     get intensity() {
       return intensity;
     },
-    start(index) {
-      track = TRACKS[index];
-      step = 0;
+    start() {
+      nextTrack();
       intensity = 0.2;
       nextTime = audio.currentTime + 0.1;
     },

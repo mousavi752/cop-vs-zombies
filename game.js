@@ -459,10 +459,10 @@
       gone.set(id, 0.5);
     },
     chip: (x, y, angle) => effects.chip(x, y, angle),
-    floor(index) {
+    floor() {
       particles = [];
       clearFight();
-      music?.start(index);
+      music?.start();
     },
     perks() {
       build = 0;
@@ -2067,7 +2067,7 @@
   }
   function enterState(next) {
     // Someone who joins a running game missed the start of this floor.
-    if (inRoom && state === 'title') music?.start((floor - 1) % floors.length);
+    if (inRoom && state === 'title') music?.start();
     state = next;
     if (next === 'end') showEnd();
     else overlay.classList.add('hidden');
@@ -2413,7 +2413,7 @@
   window.addEventListener('pointerup', () => {
     if (audio || !inRoom) return;
     startAudio();
-    music?.start((floor - 1) % floors.length);
+    music?.start();
   });
   window.addEventListener('mouseup', () => (mouse.down = false));
   window.addEventListener('blur', () => {
