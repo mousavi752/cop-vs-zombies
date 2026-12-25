@@ -285,6 +285,11 @@
   // A shielder's shield stops bullets from the front until it breaks. It turns slowly, so you can get
   // around it. strength is a share of the body's health, arc is half the covered angle.
   const SHIELD = { strength: 1.4, arc: 1.1, turn: 1.5 };
+  // Co-op: what every player after the first adds, as a share of the solo numbers.
+  // Turrets grow too, or a crew would be better off without them.
+  const CREW = { zombies: 0.6, health: 0.4, bossHealth: 0.9, turretHealth: 0.4, turretDamage: 0.4 },
+    // Captured turrets hit players with only this share of their damage.
+    CAPTURED_DAMAGE = 0.25;
   const VENT = { cycle: 6, warn: 1, burst: 1, radius: 44 };
 
   const SWING_TIME = 0.16,
@@ -409,6 +414,7 @@
     function afterRosterChange() {
       const here = players.filter((p) => !p.gone);
       if (!here.length) return;
+      for (const t of towers) resizeTurret(t);
       if (state === 'playing' && here.every((p) => p.down)) end();
       if (state === 'perk') finishPerks();
     }
@@ -593,7 +599,7 @@
       phase = 'wave';
       // Starts small and catches up later, so the first floors leave room to learn.
       spawnQueue = Math.round(
-        Math.min(165, 12 + n * 6 + n * n * 0.15) * (mutated('swarm') ? 1.4 : 1) * (1 + (crowd() - 1) * 0.6),
+        Math.min(165, 15 + n * 6 + n * n * 0.15) * (mutated('swarm') ? 1.4 : 1) * (1 + (crowd() - 1) * CREW.zombies),
       );
       spawnTimer = 0.8;
       waveTimer = floor === 1 ? Infinity : Math.min(105, 60 + n * 3);
@@ -1050,11 +1056,11 @@
           base.hp *
             (1 + n * (boss ? 0.18 : 0.1) + n * n * (boss ? 0.012 : 0.006)) *
             (mutated('thick') ? 1.35 : 1) *
-            (1 + (crowd() - 1) * (boss ? 0.7 : 0.15)),
+            (1 + (crowd() - 1) * (boss ? CREW.bossHealth : CREW.health)),
         ),
         speed: Math.min(142, speed * (mutated('frenzy') ? 1.2 : 1)),
         // Early hits are softer, and reach full strength on floor 3.
-        damage: Math.round(base.damage * Math.min(4, 1 + n * 0.09) * Math.min(1, 0.65 + n * 0.06)),
+        damage: Math.round(base.damage * Math.min(4, 1 + n * 0.09) * Math.min(1, 0.7 + n * 0.06)),
       };
     }
     function makeEnemy(type, x, y) {
@@ -1616,9 +1622,13 @@
     }
     function resizeTurret(t) {
       const max = Math.round(
-        TURRETS[t.type].hp * (1 + (t.level - 1) * 0.5) * (1 + teamPerk('engineer') * 0.2),
+        TURRETS[t.type].hp *
+          (1 + (t.level - 1) * 0.5) *
+          (1 + teamPerk('engineer') * 0.2) *
+          (1 + (crowd() - 1) * CREW.turretHealth),
       );
-      t.hp *= max / t.max;
+      // Rounding must not leave a full turret a hair below its maximum, or it would ask for repairs.
+      t.hp = t.hp >= t.max ? max : t.hp * (max / t.max);
       t.max = max;
     }
     function makeTurret(type, x, y) {
@@ -1842,7 +1852,12 @@
     function turretStats(t) {
       const base = TURRETS[t.type];
       return {
-        damage: base.damage * (1 + (t.level - 1) * 0.4) * (1 + teamPerk('engineer') * 0.2),
+        damage:
+          base.damage *
+          (1 + (t.level - 1) * 0.4) *
+          (1 + teamPerk('engineer') * 0.2) *
+          // Captured turrets do not profit from the size of the crew they shoot at.
+          (t.hostile ? 1 : 1 + (crowd() - 1) * CREW.turretDamage),
         range: base.range * (1 + (t.level - 1) * 0.06),
       };
     }
@@ -1853,7 +1868,7 @@
     }
     function strike(t, foe, n, options) {
       const a = Math.atan2(foe.y - t.y, foe.x - t.x);
-      if (players.includes(foe)) hurtPlayer(foe, Math.max(4, Math.round(n * 0.45)));
+      if (players.includes(foe)) hurtPlayer(foe, Math.max(3, Math.round(n * CAPTURED_DAMAGE)));
       else if (enemies.includes(foe)) damage(foe, n, a, { byTurret: true, ...options });
       else hurtTurret(foe, n * 0.6);
     }
@@ -1916,7 +1931,7 @@
             y: t.y,
             vx: Math.cos(t.angle) * speed,
             vy: Math.sin(t.angle) * speed,
-            damage: t.hostile ? Math.max(4, Math.round(power * 0.45)) : power,
+            damage: t.hostile ? Math.max(3, Math.round(power * CAPTURED_DAMAGE)) : power,
             life: 1,
             color: t.hostile ? '#ff6a4c' : '#f7bd78',
             edge: '#5c1f18',
