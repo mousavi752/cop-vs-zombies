@@ -17,7 +17,9 @@ window.createEffects = ({ W, H, arena, hitsWall }) => {
     fadeTimer = 0,
     dripTimer = 0,
     steamTimer = 0,
-    time = 0;
+    time = 0,
+    // Whether the marks changed since the 3D view last copied them.
+    changed = true;
   const rand = (a, b) => a + Math.random() * (b - a),
     pick = (list) => list[Math.floor(Math.random() * list.length)],
     some = (n) => Math.max(1, Math.round(n * limits.share));
@@ -43,6 +45,7 @@ window.createEffects = ({ W, H, arena, hitsWall }) => {
     return (softSprites[color] = sprite);
   }
   function blob(x, y, r, color, alpha, squash = 0.65) {
+    changed = true;
     floor.globalAlpha = alpha;
     floor.fillStyle = color;
     floor.beginPath();
@@ -79,6 +82,7 @@ window.createEffects = ({ W, H, arena, hitsWall }) => {
     if (bit.kind === 'blood') blob(bit.x, bit.y, bit.w * rand(0.8, 1.8), bit.color, 0.75);
     else if (bit.kind === 'drip') rings.push({ x: bit.x, y: bit.y, age: 0 });
     else if (bit.kind !== 'spark') {
+      changed = true;
       floor.save();
       floor.translate(bit.x, bit.y);
       floor.rotate(bit.turn);
@@ -129,6 +133,7 @@ window.createEffects = ({ W, H, arena, hitsWall }) => {
       smoke = [];
       rings = [];
       floor.clearRect(0, 0, W, H);
+      changed = true;
     },
     hurt: (x, y, angle, big) => bleed(x, y, angle, big ? 7 : 4, 190, 0.55),
     kill(x, y, angle) {
@@ -195,6 +200,7 @@ window.createEffects = ({ W, H, arena, hitsWall }) => {
       });
     },
     blast(x, y, radius) {
+      changed = true;
       floor.globalAlpha = 0.8;
       floor.drawImage(soft('#060504'), x - radius * 0.7, y - radius * 0.5, radius * 1.4, radius);
       floor.globalAlpha = 1;
@@ -242,6 +248,7 @@ window.createEffects = ({ W, H, arena, hitsWall }) => {
       fadeTimer += dt;
       if (fadeTimer > 4) {
         fadeTimer = 0;
+        changed = true;
         floor.globalCompositeOperation = 'destination-out';
         floor.globalAlpha = 0.05;
         floor.fillRect(0, 0, W, H);
@@ -277,6 +284,14 @@ window.createEffects = ({ W, H, arena, hitsWall }) => {
         puff(x + rand(-4, 4), arena.y + 14, 9, '#b9c4c4', 0.2, rand(1.2, 2.4), rand(-6, 6), rand(6, 26));
       }
     },
+    // For the 3D view, which draws all of this in its own way.
+    items: () => ({ debris, smoke, rings }),
+    marks,
+    takeChange() {
+      const was = changed;
+      changed = false;
+      return was;
+    },
     drawFloor: (ctx) => ctx.drawImage(marks, 0, 0, W, H),
     drawDebris(ctx) {
       ctx.strokeStyle = '#b5dbe2';
@@ -307,16 +322,20 @@ window.createEffects = ({ W, H, arena, hitsWall }) => {
     // Dust only shows where a flashlight shines. inBeam returns how brightly, from 0 to 1.
     drawDust(ctx, inBeam) {
       ctx.fillStyle = '#fff1d0';
+      this.eachDust(inBeam, (x, y, size, alpha) => {
+        ctx.globalAlpha = alpha;
+        ctx.fillRect(x, y, size, size);
+      });
+      ctx.globalAlpha = 1;
+    },
+    eachDust(inBeam, draw) {
       for (let i = 0; i < limits.dust; i++) {
         const x = arena.x + ((i * 137.5 + time * (5 + (i % 5) * 2)) % arena.w),
           y = arena.y + ((i * 71.3 + time * (3 + (i % 7))) % arena.h) + Math.sin(time * 0.8 + i) * 6,
           light = inBeam(x, y);
         if (light <= 0) continue;
-        ctx.globalAlpha = light * (0.35 + 0.3 * Math.sin(time * 2 + i * 3));
-        const size = 0.8 + (i % 3) * 0.5;
-        ctx.fillRect(x, y, size, size);
+        draw(x, y, 0.8 + (i % 3) * 0.5, light * (0.35 + 0.3 * Math.sin(time * 2 + i * 3)), i);
       }
-      ctx.globalAlpha = 1;
     },
   };
 };

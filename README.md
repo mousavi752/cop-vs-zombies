@@ -1,6 +1,6 @@
 # Cop vs Zombies
 
-A top-down survival game for the browser. Play alone, or with up to 4 players on the same Wi-Fi.
+A 3D top-down survival game for the browser. Play alone, or with up to 4 players on the same Wi-Fi.
 Works on computers and phones.
 
 ## Play together
@@ -23,10 +23,18 @@ Wi-Fi is not a guest network, since those often keep devices apart. To use anoth
 
 Open `index.html`, or use the server as above.
 
+## 3D and flat view
+
+The game draws in 3D. Press `V` to switch to the flat view and back. Your choice is remembered.
+Add `?flat` to the address to start flat, for example on a slow phone. Browsers without WebGL 2 always
+get the flat view.
+
 ## Files
 
 - `sim.js`: the rules. Runs in the browser for solo play and on the server for co-op.
 - `game.js`: drawing, sound and input.
+- `engine.js`: a small WebGL renderer for the 3D view.
+- `scene.js`: builds the 3D room, figures and turrets with it.
 - `effects.js`: blood, debris, smoke and dust. Only for show.
 - `server.js`: serves the files and runs the co-op rooms.
 - `net.js`, `touch.js`, `music.js`: connection, phone controls and soundtrack.

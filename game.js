@@ -77,7 +77,8 @@
     weaponLevels = [1, 1, 1],
     perkChoices = [];
   let keys = {},
-    mouse = { x: 650, y: 300, down: false },
+    // screenX and screenY are on the canvas, x and y are the spot in the room below that.
+    mouse = { x: 650, y: 300, screenX: 650, screenY: 300, down: false },
     particles = [],
     corpses = [],
     build = 0,
@@ -85,6 +86,7 @@
     message = '',
     messageTime = 0,
     last = 0,
+    frameTime = 0,
     shake = 0,
     freezeTime = 0,
     slowTime = 0,
@@ -145,6 +147,7 @@
       ['X', 'SELL THE TURRET YOU POINT AT'],
       [String(BOT_KEY), 'HIRE A REPAIR BOT'],
       ['ENTER', 'START THE NEXT ROUND NOW'],
+      ['V', '3D OR FLAT VIEW'],
       ['M', 'SOUND ON OR OFF'],
     ],
     TOUCH_CONTROLS = [
@@ -188,14 +191,66 @@
       sim.currentMap().walls.some(([bx, by, bw, bh]) => x > bx && x < bx + bw && y > by && y < by + bh),
   });
   effects.setDetail(detail);
+  // The 3D view draws the room on a canvas below this one, which then only shows bars and texts.
+  // Without WebGL 2, or when the graphics card gives up, the flat view takes over.
+  const world = $('world'),
+    ROOM_VIEW = { y: 62, h: 493 };
+  let engine = null,
+    scene = null,
+    // Whether the room shows in 3D right now.
+    solid = false;
+  function setUp3d() {
+    try {
+      engine = window.createEngine(world, { W, H });
+    } catch (error) {
+      console.warn('No 3D view:', error);
+      engine = null;
+    }
+    if (!engine) return;
+    scene = window.createScene(engine, {
+      data: createSim.data,
+      look: { shade, scatter, enemyLook, enemyScale, uniforms: UNIFORMS },
+    });
+    world.addEventListener('webglcontextlost', () => {
+      engine = null;
+      show3d(false);
+    });
+    let wanted = !/[?&]flat\b/.test(location.search);
+    try {
+      wanted &&= localStorage.getItem('dead-shift-flat') !== '1';
+    } catch {
+      // Without storage the game simply starts in 3D.
+    }
+    show3d(wanted);
+  }
+  function show3d(on) {
+    solid = on && Boolean(engine);
+    world.hidden = !solid;
+    shownArt = null;
+    Object.assign(camera, { x: W / 2, y: VIEW.y + VIEW.h / 2, zoom: 1, left: 0, top: VIEW.y });
+    fitCanvas();
+  }
+  function toggle3d() {
+    if (!engine) return showMessage('NO 3D ON THIS DEVICE', 1.5);
+    show3d(!solid);
+    showMessage(solid ? '3D VIEW' : 'FLAT VIEW', 1);
+    try {
+      localStorage.setItem('dead-shift-flat', solid ? '0' : '1');
+    } catch {
+      // The choice then lasts until the page closes.
+    }
+  }
   // Draws at the resolution of the screen, so nothing gets stretched and blurry.
   function fitCanvas() {
     const wanted = (canvas.clientWidth * (window.devicePixelRatio || 1)) / W;
     sharpness = clamp(wanted, 1, SHARPEST[detail]);
-    const width = Math.round(W * sharpness);
-    if (canvas.width === width && canvas.height === Math.round(VIEW.h * sharpness)) return;
-    canvas.width = width;
-    canvas.height = Math.round(VIEW.h * sharpness);
+    const width = Math.round(W * sharpness),
+      height = Math.round(VIEW.h * sharpness);
+    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+    if (!solid) return;
+    if (world.width !== width || world.height !== height) Object.assign(world, { width, height });
+    const below = VIEW.y + VIEW.h - ROOM_VIEW.y - ROOM_VIEW.h;
+    engine.setFrame(0, Math.round(below * sharpness), width, Math.round(ROOM_VIEW.h * sharpness));
   }
   let watchedTime = 0,
     watchedFrames = 0,
@@ -886,14 +941,10 @@
     g.restore();
     return art;
   }
+  const currentArt = () =>
+    (floorArt[sim.currentMap().theme] ??= buildFloorArt((floor - 1) % floors.length));
   function drawFloor() {
-    ctx.drawImage(
-      (floorArt[sim.currentMap().theme] ??= buildFloorArt((floor - 1) % floors.length)),
-      0,
-      0,
-      W,
-      H,
-    );
+    ctx.drawImage(currentArt(), 0, 0, W, H);
     effects.drawFloor(ctx);
     if (sim.currentMap().theme === 'drain') drawRipples();
   }
@@ -1296,7 +1347,8 @@
     }
     if (p.held)
       text(p === player ? 'GRABBED' : 'SHOOT IT OFF', p.x, p.y + 38, 11 * VIEW.text, '#6ff0e4', 'center');
-    if (!p.down) return;
+    // The 3D view draws the rings on the floor itself.
+    if (!p.down || solid) return;
     ctx.lineWidth = 4;
     ctx.strokeStyle = '#ff5a3c';
     ctx.globalAlpha = 0.45 + Math.sin(last / 180) * 0.2;
@@ -1316,20 +1368,24 @@
     POWER.spots.forEach((spot, i) => {
       const held = power.held[i],
         color = held ? '#9fe08a' : '#ffcf5c';
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 3;
-      ctx.globalAlpha = held ? 1 : 0.6 + Math.sin(last / 150) * 0.35;
-      ctx.beginPath();
-      ctx.arc(spot.x, spot.y, POWER.reach, 0, 7);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-      rect(spot.x - 9, spot.y - 13, 18, 26, '#0a0e0c');
-      rect(spot.x - 7, spot.y - 11, 14, 22, '#39463a');
-      rect(spot.x - 3, spot.y + (held ? -9 : 1), 6, 8, color);
-      text(held ? 'HOLD' : 'SWITCH', spot.x, spot.y - 44, 11 * VIEW.text, color, 'center');
-      if (power.progress <= 0) return;
-      rect(spot.x - 20, spot.y + 42, 40, 6, '#0a0e0c');
-      rect(spot.x - 19, spot.y + 43, 38 * clamp(power.progress / POWER.time, 0, 1), 4, '#9fe08a');
+      if (!solid) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = held ? 1 : 0.6 + Math.sin(last / 150) * 0.35;
+        ctx.beginPath();
+        ctx.arc(spot.x, spot.y, POWER.reach, 0, 7);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        rect(spot.x - 9, spot.y - 13, 18, 26, '#0a0e0c');
+        rect(spot.x - 7, spot.y - 11, 14, 22, '#39463a');
+        rect(spot.x - 3, spot.y + (held ? -9 : 1), 6, 8, color);
+      }
+      pinned(spot, 0, () => {
+        text(held ? 'HOLD' : 'SWITCH', spot.x, spot.y - 44, 11 * VIEW.text, color, 'center');
+        if (power.progress <= 0) return;
+        rect(spot.x - 20, spot.y + 42, 40, 6, '#0a0e0c');
+        rect(spot.x - 19, spot.y + 43, 38 * clamp(power.progress / POWER.time, 0, 1), 4, '#9fe08a');
+      });
     });
   }
   function drawTeam() {
@@ -1468,10 +1524,19 @@
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
+  // The turret under the cursor, or else the tile where a new one would go.
+  function buildPlan() {
+    const hovered = turretAtCursor();
+    if (hovered) return { hovered, range: sim.turretStats(hovered).range, color: '#ffd86b' };
+    if (!build) return {};
+    const tile = sim.turretTile(mouse.x, mouse.y),
+      color = sim.canBuildAt(tile) && scrap >= sim.turretPrice(build) ? '#9fe08a' : '#ff5a3c';
+    return { tile, range: TURRETS[build].range, color };
+  }
   function drawBuildHelp() {
     if (state !== 'playing') return;
-    const hovered = turretAtCursor();
-    if (hovered) drawRange(hovered.x, hovered.y, sim.turretStats(hovered).range, '#ffd86b');
+    const { hovered, tile, range, color } = buildPlan();
+    if (hovered && !solid) drawRange(hovered.x, hovered.y, range, color);
     // Phones get buttons for this instead.
     if (hovered && !TOUCH) {
       const damaged = hovered.hp < hovered.max,
@@ -1480,20 +1545,19 @@
           : hovered.level >= TURRET_MAX_LEVEL
             ? 'MAX LEVEL'
             : 'F  UPGRADE ' + sim.turretUpgradeCost(hovered),
-        x = clamp(hovered.x, 110, W - 110),
-        y = hovered.y > 140 ? hovered.y - 66 : hovered.y + 26;
+        at = solid ? onScreen(hovered, 12) : hovered,
+        x = clamp(at.x, 110, W - 110),
+        y = at.y > 140 ? at.y - 66 : at.y + 26;
       rect(x - 85, y, 170, 36, '#141b16ee');
       text(TURRETS[hovered.type].name + ' LV ' + hovered.level, x, y + 14, 11, '#f0ebd6', 'center');
       text(action + '   X  SELL ' + sim.sellValue(hovered), x, y + 28, 10, '#f5c27e', 'center');
     }
     if (!build) return;
-    const tile = sim.turretTile(mouse.x, mouse.y);
-    if (!hovered) {
-      const color = sim.canBuildAt(tile) && scrap >= sim.turretPrice(build) ? '#9fe08a' : '#ff5a3c';
+    if (tile && !solid) {
       ctx.globalAlpha = 0.4;
       rect(tile.x - 16, tile.y - 16, 32, 32, color);
       ctx.globalAlpha = 1;
-      drawRange(tile.x, tile.y, TURRETS[build].range, color);
+      drawRange(tile.x, tile.y, range, color);
     }
     if (!TOUCH)
       text('HOLD AND DRAG TO BUILD  ·  RIGHT CLICK OR ESC TO STOP', W / 2, 541, 12, '#f3d09a', 'center');
@@ -1734,7 +1798,8 @@
       });
     return true;
   }
-  function drawLighting() {
+  // Fills lightLayer with the darkness of the room and colorLayer with the color of its lights.
+  function lightRoom() {
     if (!lightLayer) buildLightSprites();
     const lights = collectLights(),
       awake = players.filter((p) => !p.down && !p.gone),
@@ -1784,22 +1849,29 @@
     g.globalAlpha = c.globalAlpha = 1;
     g.drawImage(vignette, 0, 0, W, H);
     c.drawImage(vignette, 0, 0, W, H);
+    return lights;
+  }
+  // How brightly the flashlights shine on a spot, from 0 to 1.
+  function beamAt(x, y) {
+    let light = 0;
+    for (const p of players) {
+      if (p.down || p.gone) continue;
+      const d = Math.hypot(x - p.x, y - p.y),
+        off = angleGap(Math.atan2(y - p.y, x - p.x), p.angle);
+      if (d > 20 && d < CONE_RANGE && off < 0.4 && sim.pathClear(p, { x, y }))
+        light = Math.max(light, (1 - d / CONE_RANGE) * (1 - off / 0.4));
+    }
+    return light;
+  }
+  function drawLighting() {
+    const lights = lightRoom();
     ctx.drawImage(lightLayer, 0, 0, W, H);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.drawImage(colorLayer, 0, 0, W, H);
     ctx.restore();
     if (detail) drawReflections(lights);
-    effects.drawDust(ctx, (x, y) => {
-      let light = 0;
-      for (const p of awake) {
-        const d = Math.hypot(x - p.x, y - p.y),
-          off = angleGap(Math.atan2(y - p.y, x - p.x), p.angle);
-        if (d > 20 && d < CONE_RANGE && off < 0.4 && sim.pathClear(p, { x, y }))
-          light = Math.max(light, (1 - d / CONE_RANGE) * (1 - off / 0.4));
-      }
-      return light;
-    });
+    effects.drawDust(ctx, beamAt);
   }
   // Lights smear out over wet spots.
   function drawReflections(lights) {
@@ -1897,6 +1969,7 @@
   // Phones zoom in on the player, and back out to show the whole room while building.
   const camera = { x: W / 2, y: VIEW.y + VIEW.h / 2, zoom: 1, left: 0, top: VIEW.y };
   function updateCamera(dt) {
+    if (solid) return updateCamera3d(dt);
     if (!TOUCH || !player) return;
     const ease = Math.min(1, dt * 7);
     camera.x += (player.x - camera.x) * ease;
@@ -1907,14 +1980,63 @@
     camera.left = clamp(camera.x - w / 2, 0, W - w);
     camera.top = clamp(camera.y - h / 2, VIEW.y, VIEW.y + VIEW.h - h);
   }
+  // The 3D camera drifts along with the player, but never far past the walls.
+  const ROOM_ZOOM = 1.12;
+  function updateCamera3d(dt) {
+    const building = TOUCH && buildOpen,
+      ease = Math.min(1, dt * 5),
+      goal = building ? 0.92 : player ? (TOUCH ? PHONE_ZOOM : ROOM_ZOOM) : 1;
+    camera.zoom += (goal - camera.zoom) * ease;
+    const width = W / camera.zoom,
+      distance = engine.distanceFor(width),
+      depth = engine.depthAt(distance),
+      middle = arena.y + arena.h / 2,
+      spareX = Math.max(0, arena.w / 2 + 40 - width * 0.46),
+      spareY = Math.max(0, arena.h / 2 + 45 - depth * 0.43),
+      x = clamp(player?.x ?? W / 2, W / 2 - spareX, W / 2 + spareX),
+      y = clamp(player?.y ?? middle, middle - spareY, middle + spareY);
+    camera.x += (x - camera.x) * ease;
+    camera.y += (y - camera.y) * ease;
+    const shaken = () => (shake > 0 ? rand(-shake, shake) : 0);
+    engine.aim(camera.x + shaken(), camera.y + shaken(), distance);
+    // The camera moved, so the cursor now points somewhere else.
+    if (!TOUCH) Object.assign(mouse, floorAt(mouse.screenX, mouse.screenY));
+  }
+  // The spot on the floor below a point of the canvas. Aiming works at chest height instead, or shots
+  // would go past what you point at.
+  function floorAt(x, y) {
+    return engine.pick(x / W, (y - ROOM_VIEW.y) / ROOM_VIEW.h, build || TOUCH ? 0 : 14);
+  }
+  // Where something in the room shows on the canvas.
+  function onScreen(o, height = 0) {
+    if (!solid)
+      return {
+        x: (o.x - camera.left) * camera.zoom,
+        y: (o.y - camera.top) * camera.zoom + VIEW.y,
+        scale: camera.zoom,
+      };
+    const { x, y, scale } = engine.project(o.x, height, o.y);
+    return { x: x * W, y: ROOM_VIEW.y + y * ROOM_VIEW.h, scale: scale * W };
+  }
+  // Runs draw(), which uses the coordinates of the room, so that it ends up where o shows in 3D.
+  function pinned(o, height, draw) {
+    if (!solid) return draw();
+    const { x, y, scale } = onScreen(o, height);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.translate(-o.x, -o.y);
+    draw();
+    ctx.restore();
+  }
   // Arrows along the edge point at what the zoomed view leaves out.
   function drawArrows() {
     const point = (o, size, color) => {
-      const x = (o.x - camera.left) * camera.zoom,
-        y = (o.y - camera.top) * camera.zoom + VIEW.y;
-      if (x > -10 && x < W + 10 && y > VIEW.y - 10 && y < VIEW.y + VIEW.h + 10) return;
+      const { x, y } = onScreen(o),
+        { y: top, h } = ROOM_VIEW;
+      if (x > -10 && x < W + 10 && y > top - 10 && y < top + h + 10) return;
       ctx.save();
-      ctx.translate(clamp(x, 16, W - 16), clamp(y, VIEW.y + 16, VIEW.y + VIEW.h - 16));
+      ctx.translate(clamp(x, 16, W - 16), clamp(y, top + 16, top + h - 16));
       ctx.rotate(Math.atan2(o.y - player.y, o.x - player.x));
       ctx.fillStyle = color;
       ctx.beginPath();
@@ -1929,10 +2051,64 @@
     for (const p of players) if (p !== player && !p.gone) point(p, p.down ? 16 : 10, UNIFORMS[p.id].name);
     if (power) for (const spot of POWER.spots) point(spot, 16, '#ffcf5c');
   }
+  let shownArt = null,
+    marksAge = 0;
+  function drawRoom3d() {
+    lightRoom();
+    engine.setDark(lightLayer);
+    engine.setTint(colorLayer);
+    const art = currentArt();
+    if (shownArt !== art) engine.setArt((shownArt = art));
+    // Copying the marks is slow on phones, so new blood may show a few frames late there.
+    if (++marksAge > [12, 6, 2][detail] && effects.takeChange()) {
+      marksAge = 0;
+      engine.setMarks(effects.marks);
+    }
+    const here = players.filter((p) => !p.gone),
+      standing = enemies.filter((e) => !gone.has(e.id));
+    scene({
+      map: sim.currentMap(),
+      ms: last,
+      time: last / 1000,
+      dt: frameTime,
+      lampPower: lampPower(),
+      players,
+      here,
+      standing,
+      corpses,
+      pickups,
+      towers,
+      bots,
+      shells,
+      clouds,
+      bullets,
+      particles,
+      switches: power,
+      effects,
+      staggers,
+      STAGGER,
+      CORPSE_TIME,
+      beamAt,
+      ventState: sim.ventState,
+      plan: player && state === 'playing' ? buildPlan() : null,
+    });
+    for (const e of standing) pinned(e, 10 * enemyScale(e), () => drawHealthBar(e));
+    for (const t of towers) if (!t.hostile || t.hp < t.max) pinned(t, 26, () => drawTurretStatus(t));
+    drawSwitches();
+    for (const p of here) pinned(p, 14, () => drawPlayerStatus(p));
+    if (!player) return;
+    pinned(player, 14, drawReload);
+    drawBuildHelp();
+  }
   function render() {
-    pixel = sharpness * camera.zoom;
     ctx.setTransform(sharpness, 0, 0, sharpness, 0, -VIEW.y * sharpness);
     ctx.clearRect(0, 0, W, H);
+    pixel = sharpness * camera.zoom;
+    if (solid) drawRoom3d();
+    else drawRoomFlat();
+    if (player) drawScreen();
+  }
+  function drawRoomFlat() {
     ctx.save();
     if (shake > 0) ctx.translate(rand(-shake, shake), rand(-shake, shake));
     ctx.translate(0, VIEW.y);
@@ -1983,10 +2159,12 @@
     if (player) drawReload();
     if (player) drawBuildHelp();
     ctx.restore();
-    if (!player) return;
+  }
+  // Everything that stays in place while the room moves.
+  function drawScreen() {
     drawDanger();
-    if (TOUCH) drawArrows();
-    else drawBars();
+    if (TOUCH || solid) drawArrows();
+    if (!TOUCH) drawBars();
     drawStreak();
     drawTeam();
     if (messageTime > 0) {
@@ -2122,7 +2300,7 @@
     const how = TOUCH ? 'TAP A CARD' : 'CLICK A CARD OR PRESS 1, 2 OR 3',
       left = perkTime < Infinity ? '  ·  ' + Math.ceil(perkTime) + ' SECONDS LEFT' : '';
     text(how + left, W / 2, 190, 12 * VIEW.text, '#b7c0ad', 'center');
-    const hovered = perkAt(mouse.x, mouse.y);
+    const hovered = TOUCH ? -1 : perkAt(mouse.screenX, mouse.screenY);
     perkChoices.forEach((perk, i) => {
       const c = perkCard(i),
         center = c.x + c.w / 2;
@@ -2270,7 +2448,7 @@
     send('dash');
   }
   function loop(t) {
-    const dt = Math.min((t - last) / 1000 || 0, 0.05);
+    const dt = (frameTime = Math.min((t - last) / 1000 || 0, 0.05));
     watchSpeed(t - last);
     last = t;
     shake = Math.max(0, shake - dt * 20);
@@ -2492,9 +2670,13 @@
   // The same spot on the floor, wherever the camera is.
   function toFloor(clientX, clientY) {
     const { x, y } = toRoom(clientX, clientY);
+    if (solid) return floorAt(x, y);
     return { x: camera.left + x / camera.zoom, y: camera.top + (y - VIEW.y) / camera.zoom };
   }
-  const coords = (e) => Object.assign(mouse, toRoom(e.clientX, e.clientY));
+  function coords(e) {
+    const { x, y } = toRoom(e.clientX, e.clientY);
+    Object.assign(mouse, { screenX: x, screenY: y }, toFloor(e.clientX, e.clientY));
+  }
   canvas.addEventListener('mousemove', (e) => {
     const from = { x: mouse.x, y: mouse.y };
     coords(e);
@@ -2513,7 +2695,7 @@
   canvas.addEventListener('mousedown', (e) => {
     coords(e);
     if (e.button === 0 && state === 'perk') {
-      send('perk', perkAt(mouse.x, mouse.y));
+      send('perk', perkAt(mouse.screenX, mouse.screenY));
       return;
     }
     if (e.button === 0 && state === 'playing') {
@@ -2555,6 +2737,7 @@
     if (e.repeat) return;
     keys[k] = true;
     if (k === 'm') toggleMute();
+    if (k === 'v') toggle3d();
     if (k === 'enter') {
       if (state === 'end') {
         e.preventDefault();
@@ -2709,6 +2892,7 @@
     });
   }
   if (TOUCH) setUpTouch();
+  setUp3d();
   fitCanvas();
   window.addEventListener('resize', fitCanvas);
 
@@ -2733,6 +2917,5 @@
       openLobby();
     })
     .catch(() => {});
-  drawFloor();
   requestAnimationFrame(loop);
 })();

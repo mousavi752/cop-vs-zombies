@@ -27,6 +27,8 @@ const FILES = {
   '/effects.js': ['effects.js', 'text/javascript'],
   '/net.js': ['net.js', 'text/javascript'],
   '/touch.js': ['touch.js', 'text/javascript'],
+  '/engine.js': ['engine.js', 'text/javascript'],
+  '/scene.js': ['scene.js', 'text/javascript'],
   '/game.js': ['game.js', 'text/javascript'],
 };
 // Files stay in memory, already compressed, until they change on disk.

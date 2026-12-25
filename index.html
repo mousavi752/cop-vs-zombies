@@ -10,6 +10,7 @@
 <main class="shell">
   <header><div class="brand"><span class="brand-icon">✦</span><div><h1>DEAD SHIFT</h1><p>BASEMENT SIEGE <span> / </span> A SURVIVAL GAME</p></div></div><div class="header-right"><span class="status-dot"></span> SECTOR 09 <span class="divider">//</span> NIGHT SHIFT</div></header>
   <section class="game-wrap" aria-label="Game area">
+    <canvas id="world" width="960" height="600" aria-hidden="true" hidden></canvas>
     <canvas id="game" width="960" height="600" aria-label="Top down zombie survival game"></canvas>
     <div id="touch-area"></div>
     <div id="stick-move" class="stick" hidden><i></i></div>
@@ -34,5 +35,5 @@
   </section>
   <footer><div class="control"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>MOVE</span></div><div class="control"><span class="mouse">◉</span><span>AIM &amp; FIRE</span></div><div class="control"><kbd>SPACE</kbd><span>DASH</span></div><div class="control"><kbd>1</kbd>-<kbd>6</kbd><span>BUILD TURRETS</span></div><div class="control"><kbd>F</kbd><span>FIX TURRET</span></div><div class="control"><kbd>E</kbd><span>UPGRADE GUN</span></div><div class="control"><kbd>ESC</kbd><span>PAUSE &amp; ALL CONTROLS</span></div><div class="control"><kbd>M</kbd><span>MUTE</span></div></footer>
   <div class="subfooter"><span>KEEP THE LIGHTS ON. KEEP THE DEAD OUT.</span><span>BUILT FOR THE GRAVEYARD SHIFT ✦</span></div>
-</main><script src="music.js"></script><script src="sim.js"></script><script src="net.js"></script><script src="touch.js"></script><script src="effects.js"></script><script src="game.js"></script>
+</main><script src="music.js"></script><script src="sim.js"></script><script src="net.js"></script><script src="touch.js"></script><script src="effects.js"></script><script src="engine.js"></script><script src="scene.js"></script><script src="game.js"></script>
 </body></html>
